@@ -15,6 +15,7 @@ from fontTools.pens.recordingPen import RecordingPen  # noqa: E402
 from conlang_generator.core.script import Glyph, Point, ScriptTraits, Stroke, StrokeKind, WritingDirection
 from conlang_generator.generation import script_gen
 from conlang_generator.script.font_builder import (
+    _ARC_SAMPLES,
     _DIACRITIC_GAP_FRACTION,
     _DIACRITIC_SCALE,
     _DOT_RADIUS,
@@ -33,14 +34,19 @@ from conlang_generator.script.font_builder import (
     _crooked_component_endpoints,
     _diacritic_offset,
     _dot_polygons,
+    _flared_foot_polygon,
     _ornament_main_points,
     _point_touch_counts,
     _render_scope,
+    _ring_polygons,
     _round_endpoints,
     _roll_terminal_ornaments,
+    _side_tick_polygon,
     _simple_serif_foot_polygon,
+    _spiral_points,
     _stroke_polygons,
     _stroke_width,
+    _taper_polygons,
     _terminal_ornament_polygons,
     _triangle_long_side_corners,
     _virtual_neighbor_direction,
@@ -349,19 +355,188 @@ def test_terminal_ornament_centerline_length_scales_with_the_attached_strokes_ow
     # Direct user feedback: the ornament system reads as too tiny -- length_factor is now a fraction
     # of the attached stroke's own rendered length (see OrnamentPreset.length_factor's own docstring),
     # not a fixed UPM-absolute reference, so doubling the stroke length should double the centerline.
-    preset = _TERMINAL_ORNAMENT_PRESETS[0]  # plain_foot -- a straight, unbent preset, easy to measure
+    preset = _TERMINAL_ORNAMENT_PRESETS[0]  # foot -- a straight, unbent preset, easy to measure
     assert preset.bend_degrees == 0.0
     short = _ornament_main_points(0.0, 0.0, 1.0, 0.0, preset, 100.0)
     long = _ornament_main_points(0.0, 0.0, 1.0, 0.0, preset, 200.0)
     short_length = math.hypot(short[-1][0] - short[0][0], short[-1][1] - short[0][1])
     long_length = math.hypot(long[-1][0] - long[0][0], long[-1][1] - long[0][1])
     assert abs(long_length - 2 * short_length) < 1e-9
-    # And most presets' own length_factor should land within the user's requested 0.2..0.6 band --
-    # the two "extend beyond the normal letter size" presets are a deliberate, documented exception.
-    exceptions = {"short_extension", "long_extension"}
+    # Every preset's own length_factor should land within the user's requested 0.2..0.6 band, except
+    # "swirl" -- a deliberate, documented exception (see OrnamentPreset.length_factor's own docstring):
+    # its 540-degree sweep needs substantially more raw arc length than a gentler hook to reach a
+    # comparable radius, checked concretely against a real rendered build.
+    exceptions = {"swirl"}
     for p in _TERMINAL_ORNAMENT_PRESETS:
         if p.name not in exceptions:
             assert 0.2 <= p.length_factor <= 0.6, p.name
+
+
+def test_taper_polygons_builds_one_continuous_ribbon_not_a_chain_of_quads():
+    # Direct user feedback: "anything that bends has notches which look weird" -- the old
+    # implementation built one independent `_quad` per sampled segment, so adjacent quads' edges
+    # kinked at every joint instead of lying flush. The fix returns one continuous ribbon (plus the
+    # closing cap, for `closed` presets) instead of N separate per-segment quads.
+    points = [(0.0, 0.0), (10.0, 2.0), (18.0, 8.0), (20.0, 16.0)]
+    assert len(_taper_polygons(points, 40.0, 1.0, closed=False)) == 1
+    assert len(_taper_polygons(points, 40.0, 1.0, closed=True)) == 2  # ribbon + end-cap circle
+
+
+def test_taper_polygons_interior_joint_uses_the_bisector_not_either_segments_own_perpendicular():
+    # A sharp 90-degree bend: segment 0 points +x, segment 1 points +y. The interior joint's own
+    # offset must be the *bisector* of those two directions, not either segment's own independent
+    # perpendicular in isolation -- exactly the fix for the old per-segment "notch".
+    points = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)]
+    ribbon = _taper_polygons(points, 40.0, 1.0, closed=False)[0]
+    left_joint = ribbon[1]  # ribbon == left + reversed(right); left[1] is the interior point
+    bisector = (1.0 / math.sqrt(2), 1.0 / math.sqrt(2))
+    normal = (-bisector[1], bisector[0])
+    half_width = 40.0 * 1.0 * (1 - 0.3 * (1 / 2)) / 2.0
+    expected = (10.0 + normal[0] * half_width, 0.0 + normal[1] * half_width)
+    assert math.isclose(left_joint[0], expected[0], abs_tol=1e-9)
+    assert math.isclose(left_joint[1], expected[1], abs_tol=1e-9)
+
+
+def test_taper_polygons_ribbon_winds_consistently_with_quad():
+    # Same real bug `_regular_polygon`'s own winding comment documents fixing once -- confirmed by
+    # shoelace signed area against a plain `_quad` built the same orientation.
+    from conlang_generator.script.font_builder import _quad
+
+    def signed_area(poly):
+        area = 0.0
+        n = len(poly)
+        for i in range(n):
+            x0, y0 = poly[i]
+            x1, y1 = poly[(i + 1) % n]
+            area += x0 * y1 - x1 * y0
+        return area / 2
+
+    ribbon = _taper_polygons([(0.0, 0.0), (10.0, 2.0), (18.0, 8.0)], 40.0, 1.0, closed=False)[0]
+    quad_area = signed_area(_quad(0, 0, 10, 0, 20, 20))
+    ribbon_area = signed_area(ribbon)
+    assert (quad_area > 0) == (ribbon_area > 0)
+
+
+def test_spiral_points_radius_shrinks_from_start_to_end():
+    # "Swirl"'s own fix: a visibly coiling spiral (shrinking radius) instead of one constant-radius
+    # loop, so it stops reading as indistinguishable from `rounded_bulb`.
+    dx, dy, start_radius, end_radius = 1.0, 0.0, 20.0, 5.0
+    bend_rad = math.radians(270.0)
+    points = _spiral_points(0.0, 0.0, dx, dy, start_radius, end_radius, bend_rad, 9)
+    # Still starts at (x0, y0), same contract as `_arc_points` (within float error).
+    assert math.isclose(points[0][0], 0.0, abs_tol=1e-9) and math.isclose(points[0][1], 0.0, abs_tol=1e-9)
+    nx, ny = -dy, dx
+    cx, cy = 0.0 + start_radius * nx, 0.0 + start_radius * ny
+    distances = [math.hypot(px - cx, py - cy) for px, py in points]
+    assert math.isclose(distances[0], start_radius, abs_tol=1e-6)
+    assert math.isclose(distances[-1], end_radius, abs_tol=1e-6)
+    assert all(distances[i] >= distances[i + 1] - 1e-9 for i in range(len(distances) - 1))
+
+
+def test_flared_foot_polygon_is_a_pure_shape_with_no_gating():
+    # Unlike `_simple_serif_foot_polygon`, the extracted shape itself has no `serif`/include-roll
+    # gating -- it always draws, since both of its callers already decide "whether" on their own.
+    polygon = _flared_foot_polygon(0.0, 0.0, 0.0, -1.0, 20.0, 40.0, 60.0, 10.0)
+    assert len(polygon) == 2 * (_ARC_SAMPLES + 1)
+
+
+def test_foot_ornament_preset_flares_clearly_wider_than_its_own_stem():
+    # Direct user feedback: the old plain_foot/short_serif presets "look almost indistinguishable
+    # from a line that is a bit longer" -- their own fix criterion was "much wider than the line it
+    # is attached to." Confirm the merged "foot" preset's own base is clearly wider than its stem,
+    # unlike the old same-width-rod-with-a-barely-bulging-cap shape it replaced.
+    preset = next(p for p in _TERMINAL_ORNAMENT_PRESETS if p.name == "foot")
+    width = 40.0
+    polygons = _terminal_ornament_polygons(0.0, 0.0, 0.0, -1.0, width, preset, "foot-flare-key", 300.0)
+    assert len(polygons) == 1
+    polygon = polygons[0]
+    stem_width = width * preset.width_factor
+    base_span = max(math.hypot(ax - bx, ay - by) for ax, ay in polygon for bx, by in polygon)
+    assert base_span > 2 * stem_width
+
+
+def test_ring_polygons_is_hollow_via_opposite_winding():
+    # Direct user request: "a hollow circle at the end, center aligned." The hole is a TrueType
+    # nonzero-fill trick, not a geometric gap -- the inner contour must wind *opposite* the outer one
+    # (same mechanism `_regular_polygon`'s own winding comment documents, deliberately inverted here).
+    def signed_area(poly):
+        area = 0.0
+        n = len(poly)
+        for i in range(n):
+            x0, y0 = poly[i]
+            x1, y1 = poly[(i + 1) % n]
+            area += x0 * y1 - x1 * y0
+        return area / 2
+
+    outer, inner = _ring_polygons(0.0, 0.0, 20.0, 10.0)
+    assert (signed_area(outer) > 0) != (signed_area(inner) > 0)
+
+
+def test_ring_ornament_preset_is_tangent_to_the_stroke_tip_and_centered_on_its_axis():
+    preset = next(p for p in _TERMINAL_ORNAMENT_PRESETS if p.name == "ring")
+    width = 40.0
+    stroke_length = 300.0
+    polygons = _terminal_ornament_polygons(0.0, 0.0, 0.0, 1.0, width, preset, "ring-key", stroke_length)
+    assert len(polygons) == 2
+    outer_radius = stroke_length * preset.length_factor
+    # Centered on the stroke's own continuing axis (x == 0, the direction is straight up), and tangent
+    # to the tip (its near edge, at distance (center_y - outer_radius), touches (0, 0)).
+    outer_xs = [p[0] for p in polygons[0]]
+    outer_ys = [p[1] for p in polygons[0]]
+    assert math.isclose((min(outer_xs) + max(outer_xs)) / 2, 0.0, abs_tol=1e-6)
+    assert math.isclose(min(outer_ys), 0.0, abs_tol=1e-6)
+    assert math.isclose(max(outer_ys) - min(outer_ys), 2 * outer_radius, abs_tol=1e-6)
+
+
+def test_side_tick_polygon_left_and_right_point_opposite_ways():
+    # Direct user request: a plain straight stub to the left, and a mirrored one to the right. The two
+    # signs must point opposite ways regardless of which absolute side each label lands on.
+    plus = _side_tick_polygon(0.0, 0.0, 0.0, 1.0, 50.0, 20.0, 14.0, sign=1.0)
+    minus = _side_tick_polygon(0.0, 0.0, 0.0, 1.0, 50.0, 20.0, 14.0, sign=-1.0)
+    plus_tip_x = max((p[0] for p in plus), key=abs)
+    minus_tip_x = max((p[0] for p in minus), key=abs)
+    assert (plus_tip_x > 0) != (minus_tip_x > 0)
+    assert math.isclose(plus_tip_x, -minus_tip_x, abs_tol=1e-6)
+
+
+def test_side_tick_polygon_base_matches_the_attached_strokes_own_full_width():
+    # Direct user feedback: a notch "at the other end" (the base, where the tick meets the stroke) --
+    # the base cross-section must equal the stroke's own actual width exactly, not a scaled-down
+    # fraction of it, or the stroke's own end visibly pokes out past the tick's edge on both sides.
+    # `_quad`'s own point order puts the two base corners (built from (x0, y0)) first and last.
+    base_width = 42.0
+    polygon = _side_tick_polygon(0.0, 0.0, 0.0, 1.0, 50.0, base_width, 14.0, sign=1.0)
+    base_a, base_b = polygon[0], polygon[-1]
+    base_span = math.hypot(base_a[0] - base_b[0], base_a[1] - base_b[1])
+    assert math.isclose(base_span, base_width, abs_tol=1e-6)
+
+
+def test_side_tick_polygon_stays_flush_with_the_attached_strokes_own_end_cap():
+    # A second, different notch, direct user feedback: matching the base *length* to the stroke's own
+    # width wasn't enough on its own -- centered on (ex, ey), half the tick's own cross-section poked
+    # out *past* the stroke's own end-cap line, a gap no polygon fills on the side a one-sided tick
+    # doesn't extend toward ("a square is cut out... above where the white part ends, but where red
+    # still continues"). The tick must stay entirely on the stroke's own side of that line (``ey``, for
+    # a stroke continuing in ``+y``), never raising the roofline past it.
+    polygon = _side_tick_polygon(0.0, 0.0, 0.0, 1.0, 50.0, 20.0, 14.0, sign=1.0)
+    assert max(p[1] for p in polygon) <= 1e-6
+
+
+def test_crossbar_ornament_preset_spans_both_sides_as_one_continuous_bar():
+    # Direct user request: "left and right... like some renderings of an 'I' at the top."
+    preset = next(p for p in _TERMINAL_ORNAMENT_PRESETS if p.name == "crossbar")
+    width = 40.0
+    polygons = _terminal_ornament_polygons(0.0, 0.0, 0.0, 1.0, width, preset, "crossbar-key", 300.0)
+    assert len(polygons) == 2  # one tick each side, sharing the same base point
+    xs = [p[0] for poly in polygons for p in poly]
+    assert min(xs) < 0 < max(xs)
+
+
+def test_left_tick_and_right_tick_ornament_presets_produce_a_single_polygon_each():
+    for name in ("left_tick", "right_tick"):
+        preset = next(p for p in _TERMINAL_ORNAMENT_PRESETS if p.name == name)
+        polygons = _terminal_ornament_polygons(0.0, 0.0, 0.0, 1.0, 40.0, preset, f"{name}-key", 300.0)
+        assert len(polygons) == 1, name
 
 
 # --- serif (Part E) ------------------------------------------------------------------------------

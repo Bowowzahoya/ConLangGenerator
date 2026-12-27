@@ -1723,7 +1723,7 @@ splits data from mechanism:
   glyphs`. Also home to five purely-rendering subsystems that never
   touch stroke data: a dot's own render style (plain circle / tiny
   square / brief bent stroke, blended between script-wide-fixed and
-  per-dot via `ornateness`), a per-glyph *terminal ornament* (one of 10
+  per-dot via `ornateness`), a per-glyph *terminal ornament* (one of 11
   fixed presets at an occasional letter's own stroke end, frequency via
   `terminal_style`), a script-wide *serif* rule (coverage/sides/
   shape/thickness, rolled once and applied consistently, a deliberately
@@ -10025,3 +10025,120 @@ reading code or one-off ad hoc scripts.
   heavy and extremity-heavy languages; no diacritic sitting mid-letter; dot-style diversity differing
   between low and high `dot_ornateness` at the same `ornateness`; a `1x1`-grid main letter alongside a
   `2x2`-grid diacritic on the same glyph.
+
+  **Pass 59: script redesign round 10 -- terminal-ornament notches, preset consolidation, swirl
+  redesign, four new presets.** Four points of direct feedback from reviewing a dedicated rendered
+  reference showing all 10 `_TERMINAL_ORNAMENT_PRESETS` side by side, plus a same-round follow-up
+  ("the swirl should be bigger, less long") and a request for four more presets.
+
+  **A real, structural rendering bug, confirmed and fixed**: "anything that bends has notches which
+  look weird." `_taper_polygons` built every bent ornament as a *chain of independent quads*, one per
+  sampled arc segment, each widened perpendicular to only its own straight chord -- at every join
+  between two such quads the edges weren't collinear (they differ by that segment's own bend angle, up
+  to ~30 degrees for these presets' large total bends), producing a visible kink at every sample point.
+  Rewritten to build one continuous ribbon polygon instead: each interior point's own offset direction
+  is now the normalized bisector of its two neighboring segments (endpoints keep their one neighbor's
+  own perpendicular), so adjacent segments share a boundary edge instead of kinking -- confirmed via a
+  dedicated geometry test (the interior joint of a sharp 90-degree bend lands exactly on the expected
+  bisector offset, not either segment's own independent one) and live-verified across every bent preset.
+  While rewriting, also removed a `closed`-only width sawtooth the old per-segment formula had (each
+  segment's own end width jumped back to full before the next one's start immediately tapered down
+  again) -- `closed` presets now hold one flat width the whole way, open presets keep the existing
+  linear taper.
+
+  **Two presets removed outright**: `short_extension`/`long_extension`, "can go out," direct
+  instruction.
+
+  **plain_foot/short_serif merged into one `"foot"` preset.** Confirmed directly against the code why
+  these "look almost indistinguishable from a line that is a bit longer": both were `bend_degrees=0`,
+  `closed=True` presets whose width formula gave full, *untapered* width at both ends, capped by an
+  end circle the same radius as the rod's own half-width -- no flare anywhere, just a same-width
+  extension with a barely-there round tip. Per the user's own fix criterion ("would need to be much
+  wider than the line it is attached to"), rather than invent a third shape, extracted the geometry
+  already built for the systematic per-stroke `serif` dial (`_simple_serif_foot_polygon`'s own flat
+  base/concave-sides shape) into a shared pure function, `_flared_foot_polygon`. `_simple_serif_foot_
+  polygon` keeps its own stochastic per-end inclusion roll and its own (subtler) flare factors; the new
+  `"foot"` terminal-ornament preset calls the same shape directly with deliberately *stronger* factors
+  (`_ORNAMENT_FOOT_FLARE_FACTOR = 1.4` vs. the systematic serif's own `1.0` -- base 2.8x the stem's own
+  half-width) since a one-off decorative accent needs to read clearly at a glance, not blend in as a
+  pervasive subtle typeface detail.
+
+  **swirl redesigned to actually coil, then retuned on direct follow-up.** `rounded_bulb` (closed, 360
+  degrees) and the old `swirl` (closed, 540 degrees) were both closed loops with a solid round end-cap
+  at a similar small radius -- at render scale a 1.5-turn closed ribbon just overlaps itself into the
+  same kind of solid blob as a 1-turn one, exactly the complaint ("it currently looks very similar to a
+  bulb"). New `_spiral_points` (alongside `_arc_points`) samples a radius that shrinks linearly across
+  the sweep instead of staying constant; `swirl` became `closed=False` (tapers to a thin open tip
+  instead of a disc-swallowing end-cap). First retuning (`bend_degrees=540`, `length_factor=1.4`,
+  `width_factor=0.5`) fixed the "looks like a bulb" complaint but was checked concretely against a real
+  rendered build before settling on it at all: at the standard `length_factor <= 0.6` band, the
+  resulting radius came out *smaller than the stroke's own half-width* -- reading as a barely-there dot
+  regardless of width or cap changes, since `radius = (stroke_length * length_factor) / bend_rad` and
+  540 degrees is far more total bend than any other preset's own, so `length_factor` needed to grow well
+  past the usual band just to reach a comparable radius. Direct follow-up feedback then asked for it
+  "bigger, less long (shorter part where there are two lines next to each other)" -- the self-overlapping
+  stretch past the first full turn, which at 540 degrees ran a full 180 degrees of parallel double-line.
+  Final numbers (`bend_degrees=420`, `length_factor=1.4`, `width_factor=0.55`) *lower* the bend instead
+  of just raising the length -- less total rotation per unit of arc length means a bigger radius for the
+  same `length_factor`, so the overlap shrank to 60 degrees while the radius grew (checked concretely:
+  124x105 em-unit bounding box vs. the first retuning's own 103x92). `swirl`'s own `length_factor`
+  (`1.4`) remains the one documented exception to the `0.2..0.6` band every other preset holds to, for
+  this now-explained geometric reason (not "extends past normal letter size," the old presets' own
+  rationale).
+
+  **Four new presets, direct request, added in the same round**: a hollow, center-aligned circle
+  (`"ring"`) and three plain sideways stubs (`"left_tick"`, `"right_tick"`, `"crossbar"`). New
+  `_ring_polygons` builds an annulus from two concentric `_regular_polygon`s, the inner one's own point
+  order reversed so its winding cancels the outer one's inside the hole (the same nonzero-fill mechanic
+  `_regular_polygon`'s own winding comment documents, deliberately inverted here instead of avoided) --
+  `"ring"` places it tangent to the stroke's own tip, centered on its continuing axis, its outer radius
+  set by `length_factor` and its own ring thickness by `width_factor` (same division of roles as
+  `rounded_bulb`'s own radius/ribbon-width split). New `_side_tick_polygon` builds one short straight
+  stub perpendicular to the stroke's own direction (not continuing outward the way every other preset
+  does) -- `"left_tick"`/`"right_tick"` each draw one, `"crossbar"` draws both sharing the same base
+  point so they read as one continuous bar through the stem, "like some renderings of an 'I' at the top,
+  as well as at the bottom." Net preset count: 10 (original) - 2 (extensions removed) - 1 (foot/serif
+  merge) + 4 (ring/left_tick/right_tick/crossbar) = 11.
+
+  **Two more notches at the tick/crossbar's own base, caught on direct follow-up and fixed in two
+  passes.** Not the bent-ornament ribbon kink above, but at the point where a tick meets the stroke.
+  First: `_side_tick_polygon` drew its base cross-section (which runs *parallel* to the stroke's own
+  axis, perpendicular to the tick's own sideways direction -- a different line than the stroke's own
+  perpendicular end-cap) at a scaled-down fraction of the stroke's own width (`width * width_factor`),
+  narrower than the stroke itself, so the stroke's own full-width end visibly poked out past the tick's
+  edge on both sides -- "a notch... at the other end. Best to extend fully, so the transition is
+  smooth." Fixed by splitting the function's one `width` parameter into separate `base_width`/
+  `tip_width`, the base now set to the stroke's own actual width exactly. That still wasn't the whole
+  story, caught on the very next message: matching the cross-section's *length* left it centered on the
+  attachment point -- half poking out past the stroke's own tip, half overlapping back into it. For a
+  one-sided tick, the poking-out half raised the roofline only on the side it pointed toward, leaving a
+  real gap no polygon filled on the other side -- "it looks like a square is cut out... above where the
+  white part ends, but where red still continues." Fixed by shifting both the base and tip points
+  backward along the stroke's own reverse direction by half of their own respective widths before
+  building the quad, so the cross-section's outward edge lands exactly on the stroke's own end-cap line
+  instead of straddling it -- the tick now only ever extends sideways-and-inward from the stroke's
+  existing silhouette, flush on every side, not by a tuned-to-look-right number.
+
+  Verified: new/updated unit tests in `tests/test_script_font_builder.py` (the ribbon returns one
+  polygon per open preset, two -- ribbon plus cap -- per closed one, not a chain of per-segment quads;
+  the interior-joint bisector offset on a sharp bend; ribbon winding still consistent with `_quad`;
+  `_spiral_points`'s own radius shrinking monotonically from start to end while still starting tangent
+  at the stroke's own tip; `_flared_foot_polygon` as a pure shape with no gating; the `"foot"` preset's
+  own base span clearly wider than its stem, unlike the old plain taper it replaced; `_ring_polygons`'s
+  own two contours winding in opposite directions; the `"ring"` preset's own outer circle centered on
+  the stroke's axis and tangent to its tip; `_side_tick_polygon`'s two signs pointing opposite ways;
+  `"crossbar"` spanning both sides of the stem as two polygons sharing one base point; the tick's own
+  base span exactly matching the attached stroke's own width; the tick staying entirely on the stroke's
+  own side of its end-cap line (never raising the roofline past it); every preset's own `length_factor`
+  within `0.2..0.6` except the now-differently-reasoned `swirl` exception) alongside the existing
+  serif-foot tests (unchanged, since `_simple_serif_foot_polygon` now just calls the shared shape with
+  its own factors); full suite green (2502 passed, 17 skipped, no failures). Live-verified: rebuilt a
+  real `.ttf` through the actual production `_terminal_ornament_polygons`/`_taper_polygons`/
+  `_flared_foot_polygon`/`_spiral_points`/`_ring_polygons`/`_side_tick_polygon` (two glyphs per preset,
+  stroke stub plus ornament, rendered through `@font-face`) -- confirmed no visible kink on any bent
+  preset, `"foot"` reads as a clearly flared foot rather than a longer line, `swirl` renders as a visibly
+  bigger coil with a noticeably shorter self-overlap than its first retuning, `"ring"` is a clean hollow
+  circle tangent to the stem, and `"left_tick"`/`"right_tick"`/`"crossbar"` all read correctly as plain
+  sideways stubs (the last as one continuous crossbar) with a flush, notch-free junction at the stem,
+  re-confirmed via a dedicated large-scale single-glyph close-up render after the flush fix (the
+  base-width fix alone still showed the cut-out square at that zoom level).

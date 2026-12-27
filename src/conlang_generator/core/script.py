@@ -224,15 +224,14 @@ class ScriptTraits(BaseModel, frozen=True):
     for exactly how this replaces ``complexity`` for a pool entry's own stroke count, and nothing
     else."""
     terminal_style: float = 0.0
-    """+ a per-glyph *terminal ornament* (a hook, swirl, foot, or extended stroke -- one of 10 fixed
-    presets, see ``script.font_builder``'s own terminal-ornament code) is more likely to appear, once
-    or rarely twice, at one stroke-end of some letters; - rare/absent. Distinct from ``serif`` below:
-    an ornament is a central, occasional, letter-specific flourish (a few letters get one, most
-    don't), not a pervasive writing-style treatment applied consistently everywhere the way a real
-    typeface's serifs are -- sans-serif vs. serif still reads as the same letter, which of these 10
-    ornaments (if any) a given letter happens to get does not. ``ornateness`` below favors which of
-    the 10 presets gets picked (plainer vs. fancier); this dial only ever controls how often one
-    appears at all."""
+    """+ a per-glyph *terminal ornament* (a hook, swirl, foot, ring, or tick -- one of 11 fixed presets,
+    see ``script.font_builder``'s own terminal-ornament code) is more likely to appear, once or rarely
+    twice, at one stroke-end of some letters; - rare/absent. Distinct from ``serif`` below: an ornament
+    is a central, occasional, letter-specific flourish (a few letters get one, most don't), not a
+    pervasive writing-style treatment applied consistently everywhere the way a real typeface's serifs
+    are -- sans-serif vs. serif still reads as the same letter, which of these 11 ornaments (if any) a
+    given letter happens to get does not. ``ornateness`` below favors which of the 11 presets gets
+    picked (plainer vs. fancier); this dial only ever controls how often one appears at all."""
     stroke_continuity: float = 0.0
     """+ strokes chain continuously, start of one at the end of the last, rarely lifting; - strokes
     often lift and restart fresh elsewhere (multi-component letters like F or H)."""

@@ -333,7 +333,7 @@ SCRIPT_TRAIT_GLOSSARY: dict[str, BipolarTraitGloss | UnipolarDialGloss] = {
     },
     "terminal_style": {
         "kind": "bipolar",
-        "summary": "How often a letter gets its own occasional terminal ornament -- a hook, swirl, foot, or extended stroke at one stroke-end, usually just one letter at a time, not a pervasive style the way serif above is.",
+        "summary": "How often a letter gets its own occasional terminal ornament -- a hook, swirl, foot, ring, or tick at one stroke-end, usually just one letter at a time, not a pervasive style the way serif above is.",
         "positive": "Many letters get a terminal ornament, occasionally two.",
         "negative": "Terminal ornaments are rare or absent.",
     },
@@ -358,7 +358,7 @@ SCRIPT_TRAIT_GLOSSARY: dict[str, BipolarTraitGloss | UnipolarDialGloss] = {
     "ornateness": {
         "kind": "unipolar",
         "summary": "How elaborate a script's own decorative details are, across two things at once: a diacritic's own stroke richness, and which of terminal_style's own ornament shapes gets favored. A dot's own render style is the separate dot_ornateness dial below. No meaningful opposite pole below 0, so this dial only runs 0..1.",
-        "low": "Diacritics have fewer strokes, and any terminal ornament is a plain foot.",
+        "low": "Diacritics have fewer strokes, and any terminal ornament is a foot.",
         "high": "Diacritics get richer, and terminal ornaments lean toward the fancier presets -- twirls, double hooks.",
     },
     "dot_ornateness": {

@@ -484,6 +484,60 @@ multi-session feature.
   rare-deep corner cuts between the occurrence-heavy and extremity-heavy languages; no diacritic
   sitting mid-letter; differing dot-style diversity between low/high `dot_ornateness`; a `1x1`-grid
   main letter alongside a `2x2`-grid diacritic on the same glyph.
+
+- **Script redesign round 10: terminal-ornament notches, preset consolidation, swirl redesign, four
+  new presets -- done (pass 59), direct user feedback (four points from reviewing a dedicated rendered
+  reference showing all 10 presets side by side, plus a same-round follow-up asking for a bigger,
+  shorter-overlap swirl and four more presets).** A real structural bug: `_taper_polygons` built every
+  bent ornament as a chain of independent per-segment quads, each widened perpendicular to only its own
+  straight chord -- "anything that bends has notches which look weird." Rewritten into one continuous
+  ribbon polygon, each interior point's own offset the normalized bisector of its two neighboring
+  segments instead of either segment's own independent one. `short_extension`/`long_extension` removed
+  outright ("can go out"). `plain_foot`/`short_serif` ("look almost indistinguishable from a line that
+  is a bit longer... would need to be much wider than the line it is attached to") merged into one
+  `"foot"` preset reusing the systematic serif dial's own flared/concave-sided shape (extracted into
+  shared `_flared_foot_polygon`), with deliberately stronger flare factors since a one-off ornament
+  needs to read at a glance. `swirl` redesigned around a new `_spiral_points` (radius shrinks across the
+  sweep instead of staying constant) and made open/thinner, since it previously overlapped itself into
+  the same kind of solid blob as `rounded_bulb`'s own closed loop ("it currently looks very similar to a
+  bulb"); retuned again on direct follow-up ("bigger, less long") by *lowering* `bend_degrees` (540 ->
+  420) while keeping `length_factor` high, shrinking the self-overlapping double-line stretch past the
+  first full turn (180 -> 60 degrees) while growing the radius (103x92 -> 124x105 em units). Four new
+  presets added, direct request: a hollow, center-aligned circle tangent to the stroke's own tip
+  (`"ring"`, via new `_ring_polygons` -- two concentric circles, the inner one's winding reversed so it
+  cancels the outer one's inside the hole) and three plain sideways stubs (`"left_tick"`/`"right_tick"`,
+  one side each, and `"crossbar"`, both sides sharing one base point so they read as a single bar, "like
+  some renderings of an 'I' at the top... as well as at the bottom" -- via new `_side_tick_polygon`).
+  Net preset count: 10 - 2 (extensions) - 1 (foot/serif merge) + 4 (ring/ticks/crossbar) = 11. Direct
+  follow-up feedback then caught two more notches at the tick/crossbar's own *base* (not the
+  bent-ornament ribbon kink above), fixed in two passes. First: `_side_tick_polygon` had been drawing
+  that base at a scaled-down fraction of the stroke's own width (`width * width_factor`), so the
+  stroke's own full-width end visibly poked out past the narrower tick's edge on both sides ("a notch...
+  at the other end. Best to extend fully, so the transition is smooth") -- fixed by splitting the one
+  `width` parameter into separate `base_width`/`tip_width`, the base now set to the stroke's own actual
+  width exactly. That alone wasn't the whole story: the tick's own cross-section runs *parallel* to the
+  stroke's own axis (perpendicular to the tick's own sideways direction), a different line than the
+  stroke's own perpendicular end-cap, so matching lengths there still left it centered on the
+  attachment point -- half poking out *past* the stroke's own tip, half overlapping back into it. For a
+  one-sided tick that raised the roofline on just the side it pointed toward, leaving a real gap no
+  polygon filled on the other side ("it looks like a square is cut out... above where the white part
+  ends, but where red still continues"). Fixed by shifting both the base and tip points backward along
+  the stroke's own reverse direction by half of their own respective widths before building the quad,
+  so the cross-section's outward edge lands exactly on the stroke's own end-cap line instead of
+  straddling it -- the tick now only ever extends sideways-and-inward from the stroke's existing
+  silhouette, flush on every side.
+  Verified: new unit tests (ribbon polygon count and bisector-joint geometry, ribbon winding, spiral
+  radius shrinking, the merged foot's own base span clearly wider than its stem, the ring's two contours
+  winding in opposite directions, the ring preset centered on the stroke's axis and tangent to its tip,
+  the tick/crossbar presets' correct sideways geometry, the tick's own base span exactly matching the
+  attached stroke's own width, the tick staying entirely on the stroke's own side of its end-cap line);
+  full suite green (2502 passed, 17 skipped, no failures). Live-verified: a real `.ttf` built through the
+  actual production ornament code, rendered via `@font-face` -- no visible kink on any bent preset,
+  `"foot"` reads as a flared foot rather than a longer line, `swirl` reads as a visibly bigger coil with
+  a noticeably shorter self-overlap, `"ring"` is a clean hollow circle tangent to the stem,
+  `"left_tick"`/`"right_tick"`/`"crossbar"` all read as plain sideways stubs with a flush, notch-free
+  junction at the stem (re-confirmed via a dedicated large-scale single-glyph close-up render after the
+  flush fix, since the first fix alone still showed the cut-out square at that zoom level).
 - **Small diacritic marks attached near a letter -- done (pass 51), a deliberately lighter-weight
   cousin of the real abugida idea below, not the same thing.** `Glyph.diacritics: dict[str, Glyph]`;
   each diacritic is a small glyph built by the exact same stroke-generation process as any letter

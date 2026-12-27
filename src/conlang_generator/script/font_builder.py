@@ -31,7 +31,7 @@ extremity`` (corners -- both internal joints and a stroke sequence's own loose
 ends -- smoothed into curves, applied *after* crookedness; ``roundedness`` is
 occurrence, ``roundedness_extremity`` is how deep the cut goes; see
 ``_round_endpoints``'s own docstring), ``terminal_style`` (frequency of a
-per-glyph terminal ornament -- a hook/swirl/foot/extended stroke, one of 10
+per-glyph terminal ornament -- a hook, swirl, foot, ring, or tick, one of 11
 presets, at one stroke-end of some letters), ``serif`` (a simple, fixed foot
 shape attached to a genuine stroke terminal -- see its own docstring for how
 it differs from a terminal ornament), ``ornateness`` (diacritic richness and
@@ -157,6 +157,52 @@ def _regular_polygon(cx: float, cy: float, radius: float, sides: int = 8) -> lis
     ]
 
 
+def _ring_polygons(
+    cx: float, cy: float, outer_radius: float, inner_radius: float, sides: int = 12,
+) -> list[list[tuple[float, float]]]:
+    """A hollow circle (annulus) centered at ``(cx, cy)`` -- two concentric `_regular_polygon`s, the
+    inner one's own point order *reversed* so it winds opposite the outer one: inside the inner circle
+    the two contours' winding numbers cancel to zero (unfilled), while the ring between them keeps only
+    the outer contour's own winding (filled) -- the same nonzero-fill mechanic `_regular_polygon`'s own
+    winding comment documents, deliberately inverted here instead of avoided. Used by the ``"ring"``
+    terminal-ornament preset -- direct user request: "a hollow circle at the end, center aligned.\""""
+    return [_regular_polygon(cx, cy, outer_radius, sides), list(reversed(_regular_polygon(cx, cy, inner_radius, sides)))]
+
+
+def _side_tick_polygon(
+    ex: float, ey: float, dx: float, dy: float, half_length: float, base_width: float, tip_width: float,
+    sign: float,
+) -> list[tuple[float, float]]:
+    """A short straight tick from ``(ex, ey)``, extending ``sign`` (``+1`` left, ``-1`` right, same
+    rotational sense as `_perpendicular`'s own convention) times ``half_length`` along the perpendicular
+    to ``(dx, dy)`` -- sideways, not continuing the stroke's own outward direction the way every other
+    ornament preset does. ``base_width`` must equal the attached stroke's own actual rendered width (not
+    a scaled-down fraction of it) -- a first fix for a real notch (direct user feedback: "left and right
+    tick also has a notch... at the other end"), but not the whole story: the tick's own cross-section
+    runs *parallel* to the stroke's own axis (perpendicular to the tick's own sideways direction), a
+    different line than the stroke's own perpendicular end-cap, so merely matching the *length* of that
+    cross-section still left it centered on ``(ex, ey)`` -- half poking out *past* the stroke's own tip,
+    half overlapping back into the stroke. For a *one-sided* tick that only reads as a flush, notch-free
+    "extend[ed]... fully" transition on the side it actually points toward; on the other side (where
+    nothing extends sideways) that outward-poking half is a real gap no other polygon fills -- a square
+    cut right out of the silhouette, exactly as reported ("it looks like a square is cut out... above
+    where the white part ends, but where red still continues"). Fixed by shifting both the base and tip
+    points backward along ``-(dx, dy)`` by half of their own respective widths before building the quad,
+    so the cross-section's *outward* edge lands exactly on the stroke's own end-cap line instead of
+    straddling it -- the tick then only ever extends sideways-and-inward from the stroke's existing
+    silhouette, never raising the roofline on just one side of it. Shared by ``"left_tick"``/
+    ``"right_tick"`` (one call each) and ``"crossbar"`` (both calls, sharing the same base point so they
+    read as one continuous bar -- direct user request: "like some renderings of an 'I' at the top, as
+    well as at the bottom")."""
+    length = math.hypot(dx, dy) or 1.0
+    px, py = -dy / length, dx / length
+    ux, uy = dx / length, dy / length
+    base_x, base_y = ex - ux * base_width / 2.0, ey - uy * base_width / 2.0
+    tip_x = ex + px * half_length * sign - ux * tip_width / 2.0
+    tip_y = ey + py * half_length * sign - uy * tip_width / 2.0
+    return _quad(base_x, base_y, tip_x, tip_y, base_width, tip_width)
+
+
 def _stroke_width(traits) -> float:
     return lerp(traits.weight, UPM * 0.025, UPM * 0.08)
 
@@ -244,40 +290,21 @@ _SERIF_BOW_FACTOR = 0.35
 fraction of the flare half-width -- the "concave sides" directly requested."""
 
 
-def _simple_serif_foot_polygon(
-    ex: float, ey: float, dx: float, dy: float, width: float, stroke_key: str, serif: float,
-) -> list[list[tuple[float, float]]]:
-    """A single, fixed serif-foot shape planted at a genuine stroke terminal ``(ex, ey)``, extending in
-    direction ``(dx, dy)`` (the stroke's own outward direction, continuing past its own tip, so the
-    foot naturally reads as sitting "below" a downward-pointing end or "above" an upward one -- "at the
-    bottom or top... of all ends" falls out of geometry here, not a separate rule). Round 9's full
-    replacement for the old per-script ``SerifRule`` system (coverage/sides/shape/thickness rolled per
-    orientation class) -- direct user feedback that version was both invisible in practice and more
-    elaborate than the look called for: "let's first make a simple version." One flat per-end roll
-    (``include_roll < serif``) decides whether this terminal gets a foot at all; at ``serif=1.0`` every
-    qualifying terminal does ("all ends of continuous lines"), at ``0.0`` none do.
-
-    Shape, in the stroke's own local frame at this end: the top two corners sit flush with the
-    stroke's own existing half-width (so the foot reads as a continuation of the stem, not a separate
-    shape bolted on); the bottom two corners flare to ``_SERIF_FLARE_FACTOR`` wider, joined by a
-    straight base edge ("a simple triangle... straight at the bottom"); the two side edges are each a
-    quadratic-Bezier-sampled curve bowed *inward* toward the centerline (``_SERIF_BOW_FACTOR``) rather
-    than running straight -- "concave sides left and right" -- the same sampling technique
-    ``_arc_polygons``/``_dot_polygons``'s own bent stroke already use, not a new curve primitive."""
-    if serif <= 0.0:
-        return []
-    include_roll = (_stable_unit(f"{stroke_key}:serif-include") + 1.0) / 2.0
-    if include_roll >= serif:
-        return []
-
+def _flared_foot_polygon(
+    ex: float, ey: float, dx: float, dy: float, stem_half: float, flare_half: float, depth: float, bow: float,
+) -> list[tuple[float, float]]:
+    """Pure shape only, no gating: a foot planted at ``(ex, ey)``, extending in direction ``(dx, dy)``
+    for ``depth`` -- the top two corners sit at the stem's own ``stem_half``-width (reads as a
+    continuation of the stem, not a separate shape bolted on), the bottom two flare to ``flare_half``,
+    joined by a straight base edge ("a simple triangle... straight at the bottom"), and each side edge
+    is a quadratic-Bezier-sampled curve bowed *inward* toward the centerline by ``bow`` rather than
+    running straight ("concave sides left and right"). Shared by the systematic per-stroke ``serif``
+    dial (`_simple_serif_foot_polygon`, which layers its own per-end inclusion roll and its own fixed
+    factors on top) and the `"foot"` terminal-ornament preset (drawn directly once the ornament picker
+    already chose it -- no second roll needed) -- one shape, two independent triggers."""
     length = math.hypot(dx, dy) or 1.0
     ux, uy = dx / length, dy / length
     px, py = -uy, ux  # unit perpendicular, same rotational sense as `_perpendicular`'s own convention
-
-    stem_half = width / 2.0
-    flare_half = width * _SERIF_FLARE_FACTOR
-    depth = width * _SERIF_DEPTH_FACTOR
-    bow = flare_half * _SERIF_BOW_FACTOR
 
     top_left = (ex - px * stem_half, ey - py * stem_half)
     top_right = (ex + px * stem_half, ey + py * stem_half)
@@ -302,8 +329,33 @@ def _simple_serif_foot_polygon(
     # winding direction (confirmed by shoelace signed area) -- two *overlapping* same-glyph contours
     # winding oppositely cancel out under TrueType's nonzero fill rule instead of unioning, the same
     # real bug `_regular_polygon`'s own winding comment already documents fixing once.
-    polygon = right_side + list(reversed(left_side))
-    return [polygon]
+    return right_side + list(reversed(left_side))
+
+
+def _simple_serif_foot_polygon(
+    ex: float, ey: float, dx: float, dy: float, width: float, stroke_key: str, serif: float,
+) -> list[list[tuple[float, float]]]:
+    """A single, fixed serif-foot shape (see `_flared_foot_polygon`) planted at a genuine stroke
+    terminal ``(ex, ey)``, extending in direction ``(dx, dy)`` (the stroke's own outward direction,
+    continuing past its own tip, so the foot naturally reads as sitting "below" a downward-pointing end
+    or "above" an upward one -- "at the bottom or top... of all ends" falls out of geometry here, not a
+    separate rule). Round 9's full replacement for the old per-script ``SerifRule`` system (coverage/
+    sides/shape/thickness rolled per orientation class) -- direct user feedback that version was both
+    invisible in practice and more elaborate than the look called for: "let's first make a simple
+    version." One flat per-end roll (``include_roll < serif``) decides whether this terminal gets a foot
+    at all; at ``serif=1.0`` every qualifying terminal does ("all ends of continuous lines"), at ``0.0``
+    none do."""
+    if serif <= 0.0:
+        return []
+    include_roll = (_stable_unit(f"{stroke_key}:serif-include") + 1.0) / 2.0
+    if include_roll >= serif:
+        return []
+
+    stem_half = width / 2.0
+    flare_half = width * _SERIF_FLARE_FACTOR
+    depth = width * _SERIF_DEPTH_FACTOR
+    bow = flare_half * _SERIF_BOW_FACTOR
+    return [_flared_foot_polygon(ex, ey, dx, dy, stem_half, flare_half, depth, bow)]
 
 
 def _arc_polygons(
@@ -379,10 +431,8 @@ class OrnamentPreset(NamedTuple):
     extension, up to ``540`` for `"swirl"`` (one and a half turns)."""
     length_factor: float
     """The ornament's own total centerline length, as a fraction of the stroke it's attached to's own
-    rendered length -- most presets land in ``0.2..0.6`` (direct user request); ``short_extension``/
-    ``long_extension`` deliberately exceed that ("a longer stroke extending beyond the normal size of
-    the letters (Javanese)," direct user request from an earlier round -- only means something if
-    it's allowed to exceed "normal" ornament size)."""
+    rendered length -- every preset lands in ``0.2..0.6`` (direct user request) except ``"swirl"``
+    (deliberately ``1.4``, documented exception -- see that preset's own entry)."""
     closed: bool
     """Whether the ornament's own far end gets a small solid cap (a plain stroke tapering to a point
     otherwise) -- "closed"/"open" per the user's own Thai-hook vs. Щ-hook distinction."""
@@ -391,33 +441,51 @@ class OrnamentPreset(NamedTuple):
 
 
 _TERMINAL_ORNAMENT_PRESETS: tuple[OrnamentPreset, ...] = (
-    OrnamentPreset("plain_foot", 0.0, 0.35, True, 1.3),
-    OrnamentPreset("short_serif", 0.0, 0.25, True, 1.0),
+    OrnamentPreset("foot", 0.0, 0.3, True, 1.2),
+    OrnamentPreset("left_tick", 0.0, 0.3, False, 0.8),
+    OrnamentPreset("right_tick", 0.0, 0.3, False, 0.8),
+    OrnamentPreset("crossbar", 0.0, 0.3, False, 0.8),
     OrnamentPreset("closed_hook", 200.0, 0.45, True, 0.9),
     OrnamentPreset("open_hook", 120.0, 0.5, False, 0.85),
     OrnamentPreset("small_flare", 40.0, 0.3, False, 1.1),
     OrnamentPreset("rounded_bulb", 360.0, 0.35, True, 1.0),
-    OrnamentPreset("short_extension", 0.0, 0.9, False, 0.8),
-    OrnamentPreset("long_extension", 0.0, 1.4, False, 0.7),
-    OrnamentPreset("swirl", 540.0, 0.55, True, 0.6),
+    OrnamentPreset("ring", 0.0, 0.25, True, 0.5),
+    OrnamentPreset("swirl", 420.0, 1.4, False, 0.55),
     OrnamentPreset("double_hook", 240.0, 0.55, True, 0.9),
 )
-"""10 fixed terminal-ornament presets, ordered plain -> fancy (``_weighted_ornament_preset`` favors the
-tail as ``ornateness`` rises) -- the user's own 5 named examples (foot/open hook/closed hook/swirl/
-extended stroke) plus 5 more filling out the "fancy" end, each just a parameter tuple for one shared
-drawing function (``_terminal_ornament_polygons``) rather than 10 bespoke hand-authored shapes. A
-reasonable first pass, not claimed final -- tuned against a real rendered check, same as every other
-new visual mechanic in this project. ``length_factor`` values are each a fraction of the attached
-stroke's own rendered length (see ``OrnamentPreset.length_factor``'s own docstring) -- direct user
-feedback that the whole system read as too tiny when scaled from a fixed, UPM-absolute reference
-length instead."""
+"""11 fixed terminal-ornament presets, ordered plain -> fancy (``_weighted_ornament_preset`` favors the
+tail as ``ornateness`` rises), each just a parameter tuple for one shared drawing function
+(``_terminal_ornament_polygons``) rather than bespoke hand-authored shapes -- except ``"foot"`` (drawn
+via the shared `_flared_foot_polygon`), ``"left_tick"``/``"right_tick"``/``"crossbar"`` (drawn via the
+shared `_side_tick_polygon`), ``"ring"`` (drawn via `_ring_polygons`), and ``"swirl"`` (drawn via the
+dedicated `_spiral_points`) -- all special-cased by name, same pattern as ``"double_hook"``'s own branch
+extension below. Down from an original 10: ``short_extension``/``long_extension`` removed outright
+(direct user request -- "can go out"), the original ``plain_foot``/``short_serif`` merged into this
+single ``"foot"`` (direct user feedback that both "were just extensions anyway," indistinguishable from
+a longer line -- see `_flared_foot_polygon`'s own docstring for the actual flared shape that replaced
+their old plain, same-width-as-the-stem taper), and four new presets added in the same round, direct
+user request: a hollow, center-aligned circle (``"ring"``, see `_ring_polygons`) and three plain
+sideways stubs -- ``"left_tick"``/``"right_tick"`` (one side each) and ``"crossbar"`` (both sides as one
+continuous bar, "like some renderings of an 'I' at the top, as well as at the bottom") -- see
+`_side_tick_polygon`. A reasonable first pass, not claimed final -- tuned against a real rendered check,
+same as every other new visual mechanic in this project. ``length_factor`` values are each a fraction
+of the attached stroke's own rendered length (see ``OrnamentPreset.length_factor``'s own docstring) --
+direct user feedback that the whole system read as too tiny when scaled from a fixed, UPM-absolute
+reference length instead. ``"swirl"``'s own ``length_factor`` (``1.4``) is the one documented exception
+to the ``0.2..0.6`` band every other preset holds to: `radius = (stroke_length * length_factor) /
+bend_rad`, so a preset that sweeps well past 360 degrees needs substantially more raw arc length than a
+gentler hook just to reach a *comparable* radius -- checked concretely against a real rendered build,
+retuned again after direct follow-up feedback ("the swirl should be bigger, less long") by *lowering*
+``bend_degrees`` from the original ``540`` to ``420`` (a shorter run of self-overlapping "two lines next
+to each other" past the first full turn) while raising ``length_factor``, netting a visibly bigger
+radius for a shorter parallel-overlap stretch, not just a bigger number."""
 
 
 def _weighted_ornament_preset(unit_roll: float, ornateness: float) -> int:
     """``unit_roll`` in ``[0, 1]`` -> an index into ``_TERMINAL_ORNAMENT_PRESETS``. Weight for index
-    ``i`` interpolates between "decreasing in ``i``" (``ornateness == 0``, favors ``plain_foot``) and
+    ``i`` interpolates between "decreasing in ``i``" (``ornateness == 0``, favors ``"foot"``) and
     "increasing in ``i``" (``ornateness == 1``, favors ``swirl``/``double_hook``) -- "higher ornateness
-    should favor the more fancy of those 10... as well as more diversity," direct user phrasing (a
+    should favor the more fancy of those presets... as well as more diversity," direct user phrasing (a
     flatter weight spread at high ``ornateness`` is itself more diverse than a sharply peaked one)."""
     n = len(_TERMINAL_ORNAMENT_PRESETS)
     weights = [lerp01(ornateness, n - i, i + 1) for i in range(n)]
@@ -536,36 +604,116 @@ def _arc_points(
     ]
 
 
+_SWIRL_INNER_RADIUS_FACTOR = 0.3
+"""How far `"swirl"`'s own spiral shrinks by the end of its sweep, as a fraction of its starting
+radius -- a visibly coiling scroll instead of one constant-radius loop, so it reads as its own shape
+rather than ``rounded_bulb`` (direct user feedback: "what swirl is supposed to represent is also not
+clear... it currently looks very similar to a bulb")."""
+
+
+def _spiral_points(
+    x0: float, y0: float, dx: float, dy: float, start_radius: float, end_radius: float, bend_rad: float,
+    samples: int,
+) -> list[tuple[float, float]]:
+    """Like ``_arc_points``, but the sampled radius shrinks linearly from ``start_radius`` to
+    ``end_radius`` across the sweep instead of staying constant -- a visibly coiling spiral rather than
+    one constant-radius loop. Still starts at ``(x0, y0)`` tangent to unit direction ``(dx, dy)``, same
+    contract as ``_arc_points``."""
+    sign = 1.0 if bend_rad >= 0 else -1.0
+    nx, ny = -dy, dx
+    cx, cy = x0 + sign * start_radius * nx, y0 + sign * start_radius * ny
+    theta0 = math.atan2(y0 - cy, x0 - cx)
+    points = []
+    for i in range(samples + 1):
+        t = i / samples
+        radius = start_radius + (end_radius - start_radius) * t
+        angle = theta0 + sign * t * abs(bend_rad)
+        points.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+    return points
+
+
 def _ornament_main_points(
     x0: float, y0: float, dx: float, dy: float, preset: OrnamentPreset, stroke_length: float,
 ) -> list[tuple[float, float]]:
     """The sampled centerline for one ornament segment -- a straight 2-point line for
-    ``bend_degrees == 0``, else an ``_arc_points`` sample. Shared by the main ornament and (for
-    ``"double_hook"``) its own secondary branch. ``stroke_length`` is the attached stroke's own
-    rendered length -- ``preset.length_factor`` is a fraction of it, not a fixed absolute (see that
-    field's own docstring)."""
+    ``bend_degrees == 0``, else an ``_arc_points`` sample (``_spiral_points`` for ``"swirl"``
+    specifically, which needs a shrinking radius -- see that preset's own entry in
+    ``_TERMINAL_ORNAMENT_PRESETS``). Shared by the main ornament and (for ``"double_hook"``) its own
+    secondary branch. ``stroke_length`` is the attached stroke's own rendered length --
+    ``preset.length_factor`` is a fraction of it, not a fixed absolute (see that field's own
+    docstring)."""
     base_length = stroke_length * preset.length_factor
     if preset.bend_degrees == 0:
         return [(x0, y0), (x0 + dx * base_length, y0 + dy * base_length)]
     bend_rad = math.radians(preset.bend_degrees)
     radius = base_length / abs(bend_rad)
     samples = max(_ARC_SAMPLES, round(abs(preset.bend_degrees) / 30))
+    if preset.name == "swirl":
+        return _spiral_points(x0, y0, dx, dy, radius, radius * _SWIRL_INNER_RADIUS_FACTOR, bend_rad, samples)
     return _arc_points(x0, y0, dx, dy, radius, bend_rad, samples)
 
 
 def _taper_polygons(
     points: list[tuple[float, float]], width: float, width_factor: float, closed: bool,
 ) -> list[list[tuple[float, float]]]:
-    n = len(points) - 1
-    polygons = []
+    """One continuous ribbon outline through ``points``, rather than a chain of independent per-
+    segment quads (each widened perpendicular to only its own straight chord, so adjacent quads' edges
+    aren't collinear at the joint -- direct user feedback: "anything that bends has notches which look
+    weird"). Each *interior* point's own offset direction is instead the normalized bisector of its two
+    neighboring segments, so adjacent segments share one boundary edge at the joint instead of kinking;
+    each endpoint uses its one adjacent segment's own perpendicular (no bisector needed, there's only
+    one neighbor). ``closed`` presets hold a flat ``width*width_factor`` the whole way (feeding cleanly
+    into the end-cap circle below, appended separately exactly as before); open presets keep the
+    existing linear taper from full width down to 70% at the tip."""
+    n = len(points)
+
+    def segment_dir(i: int) -> tuple[float, float]:
+        sx, sy = points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1]
+        length = math.hypot(sx, sy) or 1.0
+        return sx / length, sy / length
+
+    normals = []
     for i in range(n):
-        t0, t1 = i / n, (i + 1) / n
-        w0 = width * width_factor * (1 - 0.3 * t0)
-        w1 = width * width_factor if closed else width * width_factor * (1 - 0.3 * t1)
-        polygons.append(_quad(points[i][0], points[i][1], points[i + 1][0], points[i + 1][1], w0, w1))
+        if i == 0:
+            ux, uy = segment_dir(0)
+        elif i == n - 1:
+            ux, uy = segment_dir(n - 2)
+        else:
+            d0x, d0y = segment_dir(i - 1)
+            d1x, d1y = segment_dir(i)
+            ux, uy = d0x + d1x, d0y + d1y
+            length = math.hypot(ux, uy) or 1.0
+            ux, uy = ux / length, uy / length
+        normals.append((-uy, ux))  # same rotational sense as `_perpendicular`'s own convention
+
+    def half_width(i: int) -> float:
+        if closed:
+            return width * width_factor / 2.0
+        return width * width_factor * (1 - 0.3 * (i / (n - 1))) / 2.0
+
+    left = [
+        (points[i][0] + normals[i][0] * half_width(i), points[i][1] + normals[i][1] * half_width(i))
+        for i in range(n)
+    ]
+    right = [
+        (points[i][0] - normals[i][0] * half_width(i), points[i][1] - normals[i][1] * half_width(i))
+        for i in range(n)
+    ]
+    polygons = [left + list(reversed(right))]
     if closed:
         polygons.append(_regular_polygon(points[-1][0], points[-1][1], width * width_factor * 0.5))
     return polygons
+
+
+_ORNAMENT_FOOT_FLARE_FACTOR = 1.4
+"""Like ``_SERIF_FLARE_FACTOR``, but for the ``"foot"`` terminal-ornament preset specifically, and
+deliberately stronger (vs. the systematic serif's own ``1.0``): this is a one-off decorative accent
+meant to read clearly at a glance, not a pervasive subtle typeface detail. ``flare_half =
+width*width_factor*1.4`` against ``stem_half = width*width_factor*0.5`` -- the base is 2.8x the stem's
+own half-width, directly answering the user's own fix criterion for the old plain taper this preset
+replaced: "would need to be much wider than the line it is attached to"."""
+_ORNAMENT_FOOT_BOW_FACTOR = 0.3
+"""Like ``_SERIF_BOW_FACTOR``, but for the ``"foot"`` terminal-ornament preset's own (larger) flare."""
 
 
 def _terminal_ornament_polygons(
@@ -579,6 +727,24 @@ def _terminal_ornament_polygons(
     lands on, not always identically. ``stroke_length`` is that same attached stroke's own rendered
     length (see ``OrnamentPreset.length_factor``'s own docstring -- the ornament scales relative to
     it, not to a fixed absolute)."""
+    if preset.name == "foot":
+        stem_half = width * preset.width_factor / 2.0
+        flare_half = width * preset.width_factor * _ORNAMENT_FOOT_FLARE_FACTOR
+        depth = stroke_length * preset.length_factor
+        bow = flare_half * _ORNAMENT_FOOT_BOW_FACTOR
+        return [_flared_foot_polygon(x0, y0, dx, dy, stem_half, flare_half, depth, bow)]
+    if preset.name in ("left_tick", "right_tick", "crossbar"):
+        half_length = stroke_length * preset.length_factor
+        tip_width = width * preset.width_factor
+        signs = {"left_tick": (1.0,), "right_tick": (-1.0,), "crossbar": (1.0, -1.0)}[preset.name]
+        return [
+            _side_tick_polygon(x0, y0, dx, dy, half_length, width, tip_width, sign) for sign in signs
+        ]
+    if preset.name == "ring":
+        outer_radius = stroke_length * preset.length_factor
+        inner_radius = max(outer_radius - width * preset.width_factor, outer_radius * 0.2)
+        cx, cy = x0 + dx * outer_radius, y0 + dy * outer_radius
+        return _ring_polygons(cx, cy, outer_radius, inner_radius)
     curl_sign = 1.0 if _stable_unit(f"{seed_text}:curl") >= 0 else -1.0
     signed_preset = preset._replace(bend_degrees=preset.bend_degrees * curl_sign)
     points = _ornament_main_points(x0, y0, dx, dy, signed_preset, stroke_length)

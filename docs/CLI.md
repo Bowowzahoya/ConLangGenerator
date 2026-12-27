@@ -1971,8 +1971,8 @@ are rolled from the language's own seed, same as everything else:
   `ornateness`, `dot_ornateness`, `regularity`.
 
 `terminal_style` and `serif` are deliberately two separate mechanisms: `terminal_style` governs how
-often a letter gets its own occasional *terminal ornament* (a hook, swirl, foot, or extended stroke --
-one of 10 fixed presets, favored plainer-or-fancier by `ornateness`) at one stroke-end, usually just one
+often a letter gets its own occasional *terminal ornament* (a hook, swirl, foot, ring, or tick -- one of 11 fixed
+presets, favored plainer-or-fancier by `ornateness`) at one stroke-end, usually just one
 letter at a time; `serif` governs how often a simple, fixed foot shape (a flared, concave-sided triangle
 with a straight base) is attached to a *genuine* stroke terminal -- a true loose end, nothing else
 touching it -- pervasively across the whole script, the way a real typeface's own serif style applies
@@ -1981,7 +1981,7 @@ split: `roundedness` alone decides how many corners round at all, `roundedness_e
 how deep each one cuts once selected. `ornateness`/`dot_ornateness` are a parallel split: `dot_
 ornateness` governs only a dot's own render style (plain circle / tiny square / brief bent stroke);
 `ornateness` governs everything else it used to -- a diacritic's own stroke richness and which of
-`terminal_style`'s 10 presets gets favored -- and no longer touches *where* a diacritic sits at all (see
+`terminal_style`'s 11 presets gets favored -- and no longer touches *where* a diacritic sits at all (see
 below). `ornateness` is also the one dial consumed on both sides of the topology/style split -- it also
 widens a diacritic's own stroke-count ceiling (see `core/script.py`'s own docstring for the full
 nuance).
