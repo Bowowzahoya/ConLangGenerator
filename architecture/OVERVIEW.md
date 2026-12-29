@@ -10550,9 +10550,9 @@ reading code or one-off ad hoc scripts.
   gap as every other strictness dial here). Tests in `tests/test_phoneme_inventory_strictness.py` and
   `tests/test_phoneme_frequency_strictness.py`.
 
-  **Roadmap section 1, level 2 (`phoneme_character_inventory_strictness`) -- type-level half done; the
-  token-level companion (`phoneme_character_frequency_strictness`) is deliberately deferred to its own
-  follow-up.** New `Consonant.click: bool` field (`core/phonology.py`) -- clicks were previously
+  **Roadmap section 1, level 2 -- both halves done: `phoneme_character_inventory_strictness`
+  (type-level) and `phoneme_character_frequency_strictness` (token-level).** New `Consonant.click: bool`
+  field (`core/phonology.py`) -- clicks were previously
   identifiable only by literal character membership in `CLICK_CHARACTERS`, not a queryable field like
   `ejective`/`aspirated`/`breathy`; all 27 click symbols in `phonology_gen._EXOTIC_POOL` set it explicitly.
   New `TraitProfile.phoneme_character_inventory_strictness` (`core/traits.py`), `0.0` (no-op) to `1.0`: does
@@ -10599,3 +10599,56 @@ reading code or one-off ad hoc scripts.
   even at full strictness). New `--phoneme-character-inventory-strictness` CLI flag, fresh-generation only
   (no `regenerate_*` entry point, same gap as every other strictness dial here). Tests in
   `tests/test_phoneme_character_inventory_strictness.py`.
+
+  **Token-level half, `phoneme_character_frequency_strictness`.** New `phonology_gen._apply_phoneme_
+  character_frequency_strictness` helper, called right after each of `generate_phonology`'s three existing
+  `_resolve_position_multipliers` calls (onset/nucleus/coda), layering its own correction on top of that
+  call's own result rather than replacing it. Per marked axis (the same `_CONSONANT_MARKED_AXES`/
+  `_VOWEL_MARKED_AXES` sets the type-level half uses): pools every matched profile's own curated
+  `{onset,nucleus,coda}_frequency_tiers` symbols at that position (profiles with none there abstain, not
+  counted as zero), counts how many distinct pooled symbols carry the axis for a confidence score
+  (`min(1.0, count / 2)` -- real profiles curate only 16-48 tiered symbols per position, surveyed directly,
+  so zero or one tag-bearing tiered symbol is exactly the "a handful of words can easily show zero
+  instances" case the roadmap's own Design principles section calls out), and computes the axis's own
+  *source share* as a weighted average (across only the profiles that curate this position) of each one's
+  own tagged/total tiered-symbol ratio. Compares that against the *current* sampling-weight share this
+  axis's legal, tag-bearing symbols hold (`prevalence` times whatever multiplier they already carry) among
+  all legal symbols at that position, and applies one shared multiplicative factor to every legal
+  tag-bearing symbol's own multiplier so that, at `strictness * confidence = 1.0`, their combined share
+  would hit the source's own (clamped to `[0.05, 20]`). Abstains entirely -- returns the untouched multiplier
+  tuple -- for any axis with zero confidence, no curated data at that position, or zero legal tag-bearing
+  symbols there (never fabricates a symbol that isn't legal). Takes no `rng` at all, a pure lookup/
+  interpolation, so it carries `phoneme_frequency_strictness`'s own stronger "no extra draws, no shifted
+  stream position" guarantee.
+
+  Verified directly against the helper itself with Korean's own real `onset_frequency_tiers` (19 tiered
+  onset symbols, 4 ejective -- share ≈0.21, confidence `1.0`): a hand-picked legal set (`k`, `t`, `pʼ`,
+  `kʼ`) with its organic ejective share (≈0.31) above Korean's own measured share pulls the ejective
+  multiplier *down* to ≈0.689 at full strictness, exactly the hand-computed expected value; partial
+  strictness (0.25/0.5) interpolates monotonically between `1.0` and that value; a synthetic one-tag-bearing
+  profile halves the correction (confidence `0.5`) to the exactly-predicted factor; a synthetic zero-tag
+  profile is a full no-op for that axis; an axis with no legal tag-bearing symbol at all is a no-op; an
+  existing non-1.0 multiplier (simulating level 3's own prior correction) composes multiplicatively rather
+  than being overwritten, confirmed to the exact expected value. Live-verified on a real generated Korean
+  conlang (seed 1, `source_language_strictness=0.0`, byte-identical inventory confirmed both runs): ejective
+  consonants, under-weighted at onset position relative to Korean's own measured tiers, become visibly more
+  frequent across an 80-word lexicon once this dial pulls their shared weight up (e.g. "cold": `/ʔepata/` ->
+  `/pʼepata/`; "eye": `/mboŋ/` -> `/tʃʼoŋ/`). New `TraitProfile.phoneme_character_frequency_strictness`
+  field and `--phoneme-character-frequency-strictness` CLI flag, fresh-generation only. Tests in
+  `tests/test_phoneme_character_frequency_strictness.py`.
+
+  **A real rng-stream-position finding, surfaced fixing a stale test for the already-shipped
+  `phoneme_inventory_strictness` (level 3).** The existing claim that this field's own mechanism
+  "guarantees no extra draws" turned out to be inaccurate -- unlike `phoneme_size_strictness`/`phoneme_
+  frequency_strictness`/`phoneme_character_inventory_strictness` (all genuinely `rng`-free),
+  `phoneme_inventory_strictness` drives `_reference_biased_rate`/`_group_reference_bias`/`_strict_group_
+  members`, which *do* consume `rng.random()` conditionally (a stop/affricate pair's voiced member is only
+  rolled at all if its voiceless member's own roll passed first), so this dial can shift the `":phonology"`
+  stream's own internal call count even on a seed where the final inventory ends up byte-identical either
+  way -- confirmed by direct instrumentation (388 vs. 391 `rng.random()` calls for one real seed/profile
+  pair whose inventory matched exactly), which then changed `syllable_structure` (built from later draws on
+  that same stream) and the lexicon anyway. `phoneme_inventory_strictness`'s own docstring, `docs/CLI.md`,
+  and `docs/ROADMAP.md`'s Design principles section now state this narrower, accurate guarantee instead of
+  the borrowed one. `tests/test_phoneme_inventory_strictness.py`'s own stale "Tagalog" (no such profile
+  exists) test was rewritten around a real profile (Spanish, seed 55) to test this finding directly rather
+  than the no-longer-believed "inventory unchanged -> everything unchanged" property.

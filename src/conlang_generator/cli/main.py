@@ -346,9 +346,18 @@ def generate(
         help="A separate --strictness-shaped dial (0.0-1.0) for marked-feature presence: does the generated "
         "inventory's own presence/absence of each marked feature (ejective, aspirated, pharyngealized, geminate, "
         "palatalized, breathy, click for consonants; long, diphthong, nasalized for vowels) match --source-"
-        "language's own attested presence/absence -- e.g. 'this language has ejectives,' not yet 'what share of "
-        "its stops are ejective.' 0 (default) leaves this to today's existing draw. Only meaningful with "
-        "--source-language.",
+        "language's own attested presence/absence -- e.g. 'this language has ejectives,' not 'what share of "
+        "its stops are ejective' (see --phoneme-character-frequency-strictness for that). 0 (default) leaves "
+        "this to today's existing draw. Only meaningful with --source-language.",
+    ),
+    phoneme_character_frequency_strictness: float = typer.Option(
+        None, "--phoneme-character-frequency-strictness",
+        help="The token-level companion to --phoneme-character-inventory-strictness (0.0-1.0): not whether a "
+        "marked feature (ejective, aspirated, pharyngealized, geminate, palatalized, breathy, click for "
+        "consonants; long, diphthong, nasalized for vowels) is in the inventory at all, but how closely the "
+        "*share* of in-word sampling weight it commands, once it's in, tracks --source-language's own measured "
+        "share, confidence-scaled down when too few tagged tiered symbols back the measurement. 0 (default) "
+        "leaves every symbol's own sampling weight alone. Only meaningful with --source-language.",
     ),
     trait: list[str] = typer.Option(
         [], "--trait",
@@ -709,6 +718,10 @@ def generate(
     if phoneme_character_inventory_strictness is not None:
         traits = traits.model_copy(
             update={"phoneme_character_inventory_strictness": phoneme_character_inventory_strictness}
+        )
+    if phoneme_character_frequency_strictness is not None:
+        traits = traits.model_copy(
+            update={"phoneme_character_frequency_strictness": phoneme_character_frequency_strictness}
         )
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})

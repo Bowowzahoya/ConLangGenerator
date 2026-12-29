@@ -422,13 +422,32 @@ class TraitProfile(BaseModel, frozen=True):
     strictness` for now; cluster legality, coda-profile biasing, tone, and
     vowel-harmony/word-accent clamps are language-wide or cluster-level
     facts, out of §1 entirely, and also stay on `source_language_
-    strictness` unchanged. See ``phoneme_size_strictness``'s own docstring
-    for the caveat that applies here too: an independent rng stream (this
-    field draws from the same already-isolated ``":phonology"`` stream
-    every other phonology-only trait does) guarantees no extra draws, not
-    that grammar/lexicon content stays unchanged -- whenever this dial
-    actually changes which symbols end up in the inventory, grammar and
-    lexicon, built *from* that inventory, can change too. Not in
+    strictness` unchanged.
+
+    **Narrower rng guarantee than `phoneme_size_strictness`'s own,
+    confirmed directly, not just by analogy.** This field draws from the
+    same already-isolated ``":phonology"`` stream every other phonology-
+    only trait does, so it never touches the *shared* `rng` grammar/
+    lexicon read from directly. But unlike `phoneme_size_strictness`
+    (a pure pad/trim that takes no ``rng`` at all), this field's own
+    mechanism (`phonology_gen._reference_biased_rate`/`_group_reference_
+    bias`/`_strict_group_members`) *does* consume `rng.random()`
+    conditionally -- e.g. the stop/affricate-pair loop only rolls a
+    pair's voiced member at all if its voiceless member's own roll
+    passed first, and this field's bias can flip that first roll's
+    outcome without changing the eventual inventory. Confirmed by direct
+    instrumentation: one seed/profile pair whose final inventory came out
+    byte-identical between `0.0` and `1.0` still consumed a different
+    number of ``":phonology"``-stream draws (388 vs. 391) getting there,
+    so `syllable_structure` -- built from later draws on that *same*
+    stream -- differed anyway. So an unchanged inventory does **not**
+    guarantee unchanged `syllable_structure`, let alone grammar/lexicon,
+    for *this* field -- a strictly narrower guarantee than `phoneme_
+    size_strictness`'s own "no extra draws, no shifted stream position."
+    Whenever this dial actually changes which symbols end up in the
+    inventory, grammar and lexicon, built *from* that inventory, can
+    change too, same as always -- but even when it doesn't, this stream-
+    position channel can still ripple downstream. Not in
     ``GRADED_TRAIT_FIELDS``; its own dedicated CLI flag
     (``--phoneme-inventory-strictness``); fresh-generation only, same gap
     as `source_language_strictness`/`phoneme_size_strictness`."""
@@ -442,18 +461,25 @@ class TraitProfile(BaseModel, frozen=True):
     (a sampling-weight multiplier, linearly interpolated from ``1.0`` at
     ``0.0`` toward the matched profile's own tiered weight at ``1.0``, not
     a probability). ``0.0`` (the default): a no-op, every symbol keeps its
-    plain global-pool ``prevalence``, same as today. Same scope and
-    byte-identity caveats as ``phoneme_inventory_strictness``'s own
-    docstring (not in ``GRADED_TRAIT_FIELDS``, its own dedicated
-    ``--phoneme-frequency-strictness`` flag, fresh-generation only, no
-    guarantee of unchanged grammar/lexicon beyond "no extra draws")."""
+    plain global-pool ``prevalence``, same as today. Unlike `phoneme_
+    inventory_strictness`'s own narrowed guarantee above, this field's own
+    mechanism (`_resolve_position_multipliers`) takes no ``rng`` at all --
+    a pure lookup/interpolation that sets static multiplier values, never
+    calls `rng.random()` -- so it genuinely has `phoneme_size_strictness`'s
+    own stronger "no extra draws, no shifted stream position" guarantee,
+    not the weaker one. Still not "grammar/lexicon never change," though:
+    it never changes the inventory itself, but still biases which symbols
+    the shared `rng`'s own word-building draws favor, so lexicon content
+    can differ even with a byte-identical inventory and an unshifted
+    stream position. Not in ``GRADED_TRAIT_FIELDS``; its own dedicated
+    ``--phoneme-frequency-strictness`` flag; fresh-generation only, same
+    gap as every other §1 dial."""
     phoneme_character_inventory_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
     """Level 2 of roadmap section 1's hierarchical strictness ("group
-    share," ``docs/ROADMAP.md``) -- the type-level half only; the token-
-    level companion (``phoneme_character_frequency_strictness``, how
+    share," ``docs/ROADMAP.md``) -- the type-level half; the token-level
+    companion, ``phoneme_character_frequency_strictness`` below, grades how
     closely the *share* devoted to a tag bucket matches the source's own
-    measured share) is deliberately not built yet, left to its own
-    follow-up. Does the generated inventory's own presence/absence of
+    measured share instead. Does the generated inventory's own presence/absence of
     each *marked* phonological feature match the matched ``source_
     languages``' own attested presence/absence -- e.g. "this language has
     ejectives" or "this language has clicks," not yet "25% of its stops
@@ -501,6 +527,51 @@ class TraitProfile(BaseModel, frozen=True):
     ``GRADED_TRAIT_FIELDS``; its own dedicated CLI flag (``--phoneme-
     character-inventory-strictness``); fresh-generation only, same gap as
     every other §1 dial."""
+    phoneme_character_frequency_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """The token-level half of roadmap section 1's level 2 -- the companion
+    to ``phoneme_character_inventory_strictness`` above, not whether a
+    marked feature is *in* the inventory at all but how closely the *share*
+    of in-word sampling weight it commands, once it's in, tracks the
+    matched ``source_languages``' own measured share. Operates over the
+    same fixed marked-axis sets ``phoneme_character_inventory_strictness``
+    uses (consonants: ``ejective``, ``aspirated``, ``pharyngealized``,
+    ``long``, ``palatalized``, ``breathy``, ``click``; vowels: ``long``,
+    ``diphthong``, ``nasalized``), one position (onset/nucleus/coda) at a
+    time, since the same marked feature can be common in one position and
+    rare in another for the same language.
+
+    The matched profiles' own ``{onset,nucleus,coda}_frequency_tiers`` --
+    curated by word-type productivity, not raw token counts; see
+    ``ReferenceLanguageProfile``'s own docstring -- is the only real sample
+    this project has of in-word usage, and real profiles curate only 16-48
+    tiered symbols per position (surveyed directly), so a marked axis can
+    easily show zero or one tagged example purely by how small that sample
+    is, not because the source actually avoids it. Confidence-scaled for
+    exactly that reason, per ``docs/ROADMAP.md``'s own Design principles
+    section: ``effective_strictness = strictness * min(1.0, tag_bearing_
+    tiered_symbol_count / 2)`` -- zero confidence at zero or one tag-
+    bearing tiered symbol, full confidence at two or more. See
+    ``phonology_gen._apply_phoneme_character_frequency_strictness``'s own
+    docstring for the exact mechanics (a shared multiplicative correction
+    factor applied to every legal, tag-bearing symbol's existing sampling
+    multiplier, composing with ``phoneme_frequency_strictness``'s own
+    per-symbol result rather than overriding it).
+
+    ``0.0`` (the default): a no-op, same behavior as today, same ``_resolve_
+    position_multipliers`` result as without this field. Never fabricates
+    a symbol that isn't legal at that position -- abstains entirely for any
+    axis with zero legal tag-bearing symbols there, or that no matched
+    profile curates tiered data for at that position. Takes no ``rng`` at
+    all (a pure lookup/interpolation over the already-resolved multiplier
+    tuple), so it carries `phoneme_frequency_strictness`'s own stronger
+    guarantee, not `phoneme_character_inventory_strictness`'s or
+    `phoneme_inventory_strictness`'s weaker one: no extra draws, no shifted
+    stream position. Still not "lexicon never changes," though -- it
+    biases which symbols the shared `rng`'s own word-building draws favor,
+    so lexicon content can differ even with an unshifted stream position
+    and a byte-identical inventory. Not in ``GRADED_TRAIT_FIELDS``; its own
+    dedicated ``--phoneme-character-frequency-strictness`` flag; fresh-
+    generation only, same gap as every other §1 dial."""
     romanization_mapping_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
     """The separate dial for *spelling* (``source_language_strictness`` above
     only governs which sounds/phonology/grammar are allowed, not how they get

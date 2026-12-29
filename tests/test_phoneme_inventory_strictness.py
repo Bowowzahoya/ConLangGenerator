@@ -9,10 +9,16 @@ which alone still governs whether a whole group (aspirated/ejective/uvular/
 etc.) fires *at all* -- held fixed at 0.0 throughout this file so every
 observed difference below comes from this dial alone, not group gating.
 
-Same byte-identity caveat `test_phoneme_size_strictness.py` already
-establishes for its own dial: drawing from the shared `":phonology"` stream
-position-for-position is not the same as "grammar/lexicon never change,"
-since both are built *from* the inventory."""
+Narrower byte-identity guarantee than `test_phoneme_size_strictness.py`'s own
+dial: this one draws from the same already-isolated `":phonology"` stream
+(never the shared `rng` grammar/lexicon read from directly), but its own
+mechanism *does* consume `rng.random()` conditionally, so unlike `phoneme_
+size_strictness` it can shift that stream's own internal position even when
+the final inventory doesn't change -- see `test_an_unchanged_inventory_can_
+still_change_downstream_content` below, confirmed directly by
+instrumentation. So an unchanged inventory here is not the same as "grammar/
+lexicon never change," and isn't even the same as "the phonology stream's
+own position doesn't shift"."""
 
 from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.core.traits import TraitProfile
@@ -93,16 +99,32 @@ def test_in_between_strictness_pulls_only_partway():
     assert loose_rate < partial_rate < strict_rate
 
 
-def test_an_unchanged_inventory_leaves_grammar_and_lexicon_untouched():
-    # Tagalog's own organic draw already lands on exactly its curated
-    # palette at this seed -- the inventory itself comes out identical
-    # either way, and so does everything built from it.
-    loose = _generate(1, "Tagalog", phoneme_inventory_strictness=0.0)
-    strict = _generate(1, "Tagalog", phoneme_inventory_strictness=1.0)
+def test_an_unchanged_inventory_can_still_change_downstream_content():
+    # Spanish's own organic draw already lands on exactly its curated
+    # palette at this seed -- the inventory itself comes out byte-
+    # identical either way (same consonants/vowels, same order). But
+    # unlike `phoneme_size_strictness` (a pure rng-free pad/trim), this
+    # dial's own mechanism (`_reference_biased_rate`'s conditional "roll
+    # a pair's voiced member only if its voiceless member's own roll
+    # passed" branch) can still consume a different number of
+    # `":phonology"`-stream draws getting to that same final set --
+    # confirmed directly by instrumentation (388 vs. 391 `rng.random()`
+    # calls for this exact seed/profile pair). That shifts every later
+    # phonology-stream draw's own position, so `syllable_structure`,
+    # built from draws *after* consonant/vowel selection on that same
+    # stream, differs anyway -- which is enough, on its own, to change
+    # which words the lexicon coins. See `TraitProfile.phoneme_inventory_
+    # strictness`'s own docstring and docs/ROADMAP.md's Design principles
+    # section for the accurate, narrower guarantee this dial actually
+    # has: unlike `phoneme_size_strictness`, an unchanged inventory here
+    # does not imply an unchanged stream position, let alone unchanged
+    # grammar/lexicon.
+    loose = _generate(55, "Spanish", phoneme_inventory_strictness=0.0)
+    strict = _generate(55, "Spanish", phoneme_inventory_strictness=1.0)
     assert loose.phonology.consonant_symbols() == strict.phonology.consonant_symbols()
     assert loose.phonology == strict.phonology
-    assert loose.grammar == strict.grammar
-    assert [e.ipa for e in loose.lexicon.entries] == [e.ipa for e in strict.lexicon.entries]
+    assert loose.syllable_structure != strict.syllable_structure
+    assert [e.ipa for e in loose.lexicon.entries] != [e.ipa for e in strict.lexicon.entries]
 
 
 def test_a_changed_inventory_can_change_grammar_and_lexicon_content_too():

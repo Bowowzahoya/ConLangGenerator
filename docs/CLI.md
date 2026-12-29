@@ -291,21 +291,32 @@ conlang generate --prompt "a test language" --name korean-strict \
 ```
 
 Both dials run inside phonology's own independent `":phonology"` rng stream
-and read nothing extra from the shared `rng` themselves, so neither ever
-shifts another draw's own *position* -- but that is the same narrower
-guarantee `--phoneme-size-strictness` above already has, not "grammar/
-lexicon never change": `--phoneme-inventory-strictness` can still change
-which symbols end up in the inventory, and grammar/lexicon content is built
-*from* that inventory. `--phoneme-frequency-strictness` never changes the
-inventory itself, but still biases which words the shared `rng` ends up
-coining, since that sampling-weight bias feeds the same word-building draws
-grammar/lexicon content depends on.
+and never touch the shared `rng` grammar/lexicon read from directly -- but
+the two don't carry the same stream-position guarantee. `--phoneme-
+frequency-strictness`'s own mechanism (`_resolve_position_multipliers`)
+takes no `rng` at all, a pure lookup/interpolation, so it genuinely has
+`--phoneme-size-strictness`'s own stronger "no extra draws, no shifted
+stream position" guarantee; it never changes the inventory itself, but
+still biases which words the shared `rng` ends up coining, since that
+sampling-weight bias feeds the same word-building draws grammar/lexicon
+content depends on. `--phoneme-inventory-strictness` does not have that
+guarantee: its own mechanism (`_reference_biased_rate`/`_group_reference_
+bias`/`_strict_group_members`) *does* consume `rng.random()`
+conditionally -- e.g. a stop/affricate pair's voiced member is only
+rolled at all if its voiceless member's own roll passed first -- so this
+dial can shift the `":phonology"` stream's own internal position even on
+a seed where the final inventory comes out byte-identical either way
+(confirmed directly by instrumentation: 388 vs. 391 `rng.random()` calls
+for one such seed/profile pair), which can change `syllable_structure` and
+therefore lexicon content anyway. So "no extra draws" only holds for
+`--phoneme-frequency-strictness`/`--phoneme-size-strictness` here, not for
+`--phoneme-inventory-strictness` -- and for every one of them, "grammar/
+lexicon never change" never holds at all.
 
 `--phoneme-character-inventory-strictness` (0.0-1.0) is roadmap section 1's
-"group share" level -- the type-level half only; its token-level companion
-(how closely the *share* devoted to a tag bucket matches the source's own
-measured share) isn't built yet. Not whether a symbol is in the inventory
-(the two dials above) but whether the inventory's own presence/absence of
+"group share" level -- the type-level half; `--phoneme-character-frequency-
+strictness` below is its token-level companion. Not whether a symbol is in
+the inventory (the two dials above) but whether the inventory's own presence/absence of
 each *marked* feature matches the source's own attested presence/absence:
 "this language has ejectives," not "what share of its stops are ejective."
 Checked over a fixed set of marked features -- ejective, aspirated,
@@ -354,6 +365,57 @@ aspiration ambiguity (`--phoneme-inventory-strictness`'s own pre-aspirated
 group reuses the same `aspirated` flag the post-aspirated group does, so
 this mechanism can't tell them apart) as known, explicit limitations, not
 silently papered over.
+
+`--phoneme-character-frequency-strictness` (0.0-1.0) is `--phoneme-
+character-inventory-strictness`'s own token-level companion, finishing
+roadmap section 1's "group share" level. Not whether a marked feature is in
+the inventory at all, but how closely the *share* of in-word sampling
+weight it commands, once it's in, tracks the source's own measured share --
+the same fixed marked-feature set, one position (onset/nucleus/coda) at a
+time, since the same feature can be common in one position and rare in
+another. The source's own `{onset,nucleus,coda}_frequency_tiers` (curated
+by word-type productivity, the same data `--phoneme-frequency-strictness`
+reads) is the only real sample of in-word usage this project has, and real
+profiles curate only 16-48 tiered symbols per position -- so this dial
+confidence-scales down whenever too few tagged tiered symbols back the
+measurement (`effective_strictness = strictness * min(1.0, tag_bearing_
+tiered_symbol_count / 2)`), rather than treating "we happened to see zero
+examples" as "the source has none of this." 0 (default) leaves every
+symbol's own sampling weight alone; never fabricates a symbol that isn't
+already legal at that position.
+
+Verified directly on Korean (seed 1, `--strictness 0.0` held fixed, an
+80-word lexicon): the inventory itself stayed byte-identical (confirmed via
+direct comparison), but ejective consonants -- more common among Korean's
+own tiered onset symbols than this particular organic draw's legal-onset
+set otherwise gives them -- show up noticeably more often once this dial
+pulls their shared sampling weight up:
+
+```text
+cold:  loose /ˈʔepata/ "'epada"    ->  strict /ˈpʼepata/ "ppepada"
+old:   loose /ˈʔøːta/ "'eu:da"     ->  strict /ˈpʼøːta/ "ppeu:da"
+to:    loose /ʔɔ/ "'o"             ->  strict /pʼɔ/ "ppo"
+eye:   loose /mboŋ/ "mbong"        ->  strict /tʃʼoŋ/ "ch'ong"
+drink: loose /matʃ/ "maj"          ->  strict /kʼatʃ/ "k'aj"
+they:  loose /mba/ "mba"           ->  strict /tʃʼa/ "ch'a"
+low:   loose /ʔnoəmˈwɯta/ "'noumweuda"  ->  strict /pʼmoəmˈwɯta/ "ppmoumweuda"
+```
+
+```bash
+conlang generate --prompt "a test language" --name korean-charfreq-strict \
+  --seed 1 --source-language Korean --strictness 0.0 \
+  --phoneme-character-frequency-strictness 1.0 --llm fake
+```
+
+Takes no `rng` at all (a pure lookup/interpolation layered on top of
+`--phoneme-frequency-strictness`'s own result), so it carries `--phoneme-
+frequency-strictness`'s own stronger "no extra draws, no shifted stream
+position" guarantee, not `--phoneme-character-inventory-strictness`'s or
+`--phoneme-inventory-strictness`'s weaker one -- but, same as every other
+§1 dial, that is still not "lexicon never changes": it biases which
+symbols the shared `rng`'s own word-building draws favor, so lexicon
+content differs above even with an unshifted stream position and a
+byte-identical inventory.
 
 `--example` takes `gloss=form` (IPA guessed from the spelling),
 `gloss=form|ipa` (explicit pronunciation), `gloss=form|ipa|pos` (also sets

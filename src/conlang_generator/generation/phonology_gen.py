@@ -1763,6 +1763,120 @@ def _resolve_position_multipliers(
     return tuple(result)
 
 
+_PHONEME_CHARACTER_FREQUENCY_CONFIDENCE_THRESHOLD = 2.0
+"""How many distinct tiered symbols bearing a marked axis (pooled across
+every matched profile's own ``{position}_frequency_tiers``) it takes for
+``_apply_phoneme_character_frequency_strictness`` to trust that axis's own
+measured source share at full strength -- real profiles curate only 16-48
+tiered onset symbols total (surveyed directly across all real profiles), so
+zero or one tag-bearing tiered symbol is exactly the "a handful of words can
+easily show zero instances of something the source allows commonly" case
+``docs/ROADMAP.md``'s Design principles section calls out."""
+
+
+def _apply_phoneme_character_frequency_strictness(
+    legal_symbols: tuple[str, ...],
+    current_multipliers: tuple[tuple[str, float], ...],
+    lookup_pool: tuple,
+    weighted_profiles: WeightedProfiles,
+    tier_field: str,
+    strictness: float,
+    marked_axes: tuple[str, ...],
+    confidence_threshold: float = _PHONEME_CHARACTER_FREQUENCY_CONFIDENCE_THRESHOLD,
+) -> tuple[tuple[str, float], ...]:
+    """Roadmap section 1, level 2's token-level half (``TraitProfile.
+    phoneme_character_frequency_strictness``) -- the companion to
+    ``_apply_phoneme_character_inventory_strictness``'s type-level
+    correction, operating one position (onset/nucleus/coda) at a time over
+    the same fixed ``_CONSONANT_MARKED_AXES``/``_VOWEL_MARKED_AXES`` sets.
+    Not whether a tag is present at all, but whether the *sampling-weight
+    share* this run's own legal symbols give it matches the matched
+    profiles' own measured share, confidence-scaled by how much real tiered
+    data actually backs that measurement.
+
+    For each axis: pools every matched profile's own curated ``tier_field``
+    (``{onset,nucleus,coda}_frequency_tiers``) symbols (profiles with no
+    curated data at this position abstain, not counted as zero), counts how
+    many distinct pooled symbols carry the axis (``confidence =
+    min(1.0, count / confidence_threshold)``), and computes the axis's own
+    *source share* as a weighted average, across only the profiles that do
+    curate this position, of each one's own (tagged tiered symbols / all
+    tiered symbols) -- the same weighted-average shape
+    ``_resolve_position_multipliers`` already uses for disagreeing tiers.
+    Compares that against the *current* sampling-weight share this axis's
+    own legal, tag-bearing symbols hold (``prevalence`` times whatever
+    multiplier ``current_multipliers``/level 3's own dial already gave
+    them) among all legal symbols at this position, and applies one shared
+    multiplicative factor to every legal tag-bearing symbol's own
+    multiplier so that, at ``strictness * confidence = 1.0``, their
+    combined share would hit the source's own -- clamped to ``[0.05, 20]``
+    to avoid a pathological blowup when the current share is already near
+    zero. Composes multiplicatively with whatever multiplier each symbol
+    already has (typically level 3's own ``phoneme_frequency_strictness``
+    result, or ``1.0``), consistent with ``word_builder.weighted_choice``'s
+    own multiplicative semantics.
+
+    A no-op at ``strictness<=0``, with no matched profile, for any axis none
+    of the matched profiles curate at this position at all, for any axis
+    with zero tag-bearing *tiered* symbols (confidence `0.0`), or for any
+    axis with zero legal tag-bearing symbols at this position -- never
+    fabricates a symbol that isn't legal here, the same "backoff never
+    means inventing data" principle every other §1 dial follows. Returns
+    ``current_multipliers`` unchanged in every no-op case."""
+    if strictness <= 0.0 or not weighted_profiles:
+        return current_multipliers
+    lookup_by_ipa = {p.ipa: p for p in lookup_pool}
+
+    def _has_axis(ipa: str, axis: str) -> bool:
+        member = lookup_by_ipa.get(ipa)
+        return member is not None and getattr(member, axis, False)
+
+    per_profile_tiered: list[tuple[frozenset[str], float]] = []
+    pooled_tiered: set[str] = set()
+    for profile, weight in weighted_profiles:
+        tiers = getattr(profile, tier_field)
+        tiered = frozenset().union(*tiers.values()) if tiers else frozenset()
+        if not tiered:
+            continue
+        per_profile_tiered.append((tiered, weight))
+        pooled_tiered |= tiered
+    if not per_profile_tiered:
+        return current_multipliers
+
+    current = dict(current_multipliers)
+    for axis in marked_axes:
+        tag_count = sum(1 for s in pooled_tiered if _has_axis(s, axis))
+        confidence = min(1.0, tag_count / confidence_threshold)
+        if confidence <= 0.0:
+            continue
+
+        weighted_shares = [
+            (sum(1 for s in tiered if _has_axis(s, axis)) / len(tiered), weight)
+            for tiered, weight in per_profile_tiered
+        ]
+        total_profile_weight = sum(weight for _, weight in weighted_shares)
+        source_share = sum(share * weight for share, weight in weighted_shares) / total_profile_weight
+
+        tag_members = [s for s in legal_symbols if _has_axis(s, axis)]
+        if not tag_members:
+            continue
+        other_members = [s for s in legal_symbols if s in lookup_by_ipa and not _has_axis(s, axis)]
+        tag_weight = sum(lookup_by_ipa[s].prevalence * current.get(s, 1.0) for s in tag_members)
+        other_weight = sum(lookup_by_ipa[s].prevalence * current.get(s, 1.0) for s in other_members)
+        total_weight = tag_weight + other_weight
+        if total_weight <= 0.0 or tag_weight <= 0.0:
+            continue
+
+        effective_strictness = confidence * strictness
+        desired_tag_weight = source_share * total_weight
+        factor = 1.0 + effective_strictness * (desired_tag_weight / tag_weight - 1.0)
+        factor = max(0.05, min(20.0, factor))
+        for s in tag_members:
+            current[s] = current.get(s, 1.0) * factor
+
+    return tuple(current.items())
+
+
 def _seed_tokenizer_pool(
     consonant_symbol_pool: tuple[str, ...],
     vowel_symbol_pool: tuple[str, ...],
@@ -1930,6 +2044,9 @@ def generate_phonology(
     phoneme_frequency_strictness = traits.phoneme_frequency_strictness if reference_profiles else 0.0
     phoneme_character_inventory_strictness = (
         traits.phoneme_character_inventory_strictness if reference_profiles else 0.0
+    )
+    phoneme_character_frequency_strictness = (
+        traits.phoneme_character_frequency_strictness if reference_profiles else 0.0
     )
 
     seed_ipa_text = "".join(example.ipa or "" for example in spec.seed_examples)
@@ -2159,11 +2276,23 @@ def generate_phonology(
     onset_symbol_multipliers = _resolve_position_multipliers(
         onset_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "onset_frequency_tiers"
     )
+    onset_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
+        onset_legal_symbols, onset_symbol_multipliers, ALL_CONSONANTS, weighted_profiles,
+        "onset_frequency_tiers", phoneme_character_frequency_strictness, _CONSONANT_MARKED_AXES,
+    )
     nucleus_symbol_multipliers = _resolve_position_multipliers(
         vowel_symbols_for_pairs, weighted_profiles, phoneme_frequency_strictness, "nucleus_frequency_tiers"
     )
+    nucleus_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
+        vowel_symbols_for_pairs, nucleus_symbol_multipliers, ALL_VOWELS, weighted_profiles,
+        "nucleus_frequency_tiers", phoneme_character_frequency_strictness, _VOWEL_MARKED_AXES,
+    )
     coda_symbol_multipliers = _resolve_position_multipliers(
         coda_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "coda_frequency_tiers"
+    )
+    coda_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
+        coda_legal_symbols, coda_symbol_multipliers, ALL_CONSONANTS, weighted_profiles,
+        "coda_frequency_tiers", phoneme_character_frequency_strictness, _CONSONANT_MARKED_AXES,
     )
 
     final_only = tuple(

@@ -78,7 +78,12 @@ state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
   existing universal floor (`_ensure_floor`/`_MIN_CONSONANTS`), never to a
   bare zero -- an absence in a small sample is a measurement artifact, not a
   linguistic claim. Worth surfacing which axes were trusted vs. auto-softened
-  somewhere inspectable (debug output), not just applying it silently.
+  somewhere inspectable (debug output), not just applying it silently --
+  still not done anywhere. First concrete instantiation of this sketch:
+  `phoneme_character_frequency_strictness` (§1 item 2 below), which pins
+  `threshold` to `2` distinct tag-bearing tiered symbols for the type-level-
+  axis/token-level-share case specifically, confirmed against real profile
+  data rather than left abstract.
 - **`click` becomes a first-class field.** Today clicks are identified only
   by literal character membership in `CLICK_CHARACTERS` (`core/phonology.
   py`), not a boolean field like `ejective`/`aspirated`/`breathy`. Needs a
@@ -158,6 +163,36 @@ state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
   just new dials this roadmap adds -- and any future dial's own docstring
   should state this precisely rather than repeating the overclaim.
 
+  **A third version, narrower still, found fixing a stale test for §1
+  level 3 (`phoneme_inventory_strictness`).** The "no extra draws, no
+  shifted stream position" half of the guarantee above isn't universal
+  either -- it holds for `phoneme_size_strictness` (a pure pad/trim that
+  takes no `rng` at all) but not for `phoneme_inventory_strictness`,
+  whose own mechanism (`_reference_biased_rate`/`_group_reference_bias`/
+  `_strict_group_members`) *does* consume `rng.random()` conditionally:
+  `_select_consonants`'s stop/affricate-pair loop only rolls a pair's
+  voiced member at all if its voiceless member's own roll passed first,
+  and strictness can flip that first roll's outcome without changing the
+  eventual inventory. Confirmed by direct instrumentation: a seed/profile
+  pair whose final inventory came out byte-identical between `strictness
+  0.0` and `1.0` still consumed a different number of `":phonology"`-
+  stream draws getting there (388 vs. 391) -- so `syllable_structure`,
+  built from later draws on that *same* stream, differed anyway, even
+  though the inventory itself didn't. So "inventory unchanged" does
+  *not* imply "stream position unchanged" for every dial equally -- only
+  for the ones that are genuinely rng-free (`phoneme_size_strictness`,
+  `phoneme_frequency_strictness`, `phoneme_character_inventory_
+  strictness`); `phoneme_inventory_strictness` (and, by the same
+  mechanism, `source_language_strictness` itself) can still ripple into
+  `syllable_structure`/grammar/lexicon even on a seed where the inventory
+  happens to match. `phoneme_inventory_strictness`'s own docstring now
+  states this directly rather than the borrowed, inaccurate-for-it
+  "guarantees no extra draws" phrasing. The stale test this was found
+  while fixing (`tests/test_phoneme_inventory_strictness.py`, which had
+  silently been asserting against an unmatched "Tagalog" source language
+  the whole time) was rewritten to test the accurate, narrower claim
+  instead of the overclaimed one.
+
 - **A saved language's own provenance has to be self-documenting, or a gap
   like `moorian-base`'s own recurs.** Found while verifying §7 live:
   `moorian-base`'s saved `history` field read only `"generated core
@@ -183,7 +218,7 @@ state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
 
 ---
 
-## 1. Single sounds, hierarchical generation (L, levels 1 and 3 done; level 2 type-level half done)
+## 1. Single sounds, hierarchical generation (L, levels 1, 2, and 3 all done)
 
 Replace the single global `source_language_strictness` with an explicit,
 independent dial at each grain, so "how much is copied from source" stops
@@ -244,21 +279,34 @@ silently meaning five different things depending on which code path reads it.
      `architecture/OVERVIEW.md`'s own entry for full verification detail
      (Korean/Spanish/Zulu/Finnish, partial-strictness monotonicity, the
      never-below-floor guardrail).
-   - `phoneme_character_frequency_strictness` -- **not yet built,
-     deliberately deferred.** How closely the *share* devoted to each tag
-     bucket matches the source's own measured share, confidence-scaled.
-     Modelled separately per onset/nucleus/coda position, reusing the
-     existing per-position multiplier machinery in
-     `_resolve_position_multipliers`. Harder than the type-level half: real
-     word samples can easily have zero instances of something the source
-     allows commonly, so this needs the confidence-scaling scheme sketched
-     in the Design principles above, which is itself still a proposal, not
-     a finished design.
+   - `phoneme_character_frequency_strictness` -- **done.** How closely the
+     *share* devoted to each tag bucket matches the source's own measured
+     share, confidence-scaled, modelled separately per onset/nucleus/coda
+     position. Layered directly on top of the existing per-position
+     multiplier machinery: `phonology_gen._apply_phoneme_character_
+     frequency_strictness`, called right after each of `generate_
+     phonology`'s three `_resolve_position_multipliers` calls, applies one
+     shared multiplicative correction factor to every legal, tag-bearing
+     symbol's own multiplier so that their combined sampling-weight share
+     moves toward the source's own measured share. Confidence-scaled per
+     the Design principles above's own sketch, now a concrete, implemented
+     formula: `effective_strictness = strictness * min(1.0, tag_bearing_
+     tiered_symbol_count / 2)` -- real profiles curate only 16-48 tiered
+     symbols per position (surveyed directly), so zero or one tag-bearing
+     tiered symbol is exactly the "a handful of words can easily show zero
+     instances" case that motivated confidence-scaling in the first place.
+     Takes no `rng` at all (a pure lookup/interpolation), so unlike
+     `phoneme_inventory_strictness`/`phoneme_character_inventory_
+     strictness` it carries `phoneme_size_strictness`'s own stronger "no
+     extra draws, no shifted stream position" guarantee. See `architecture/
+     OVERVIEW.md`'s own entry for full verification detail (hand-computed
+     multiplier values confirmed exactly, confidence-threshold behavior at
+     0/1/2+ tag-bearing tiered symbols, multiplicative composition with an
+     existing nonzero multiplier, and a live Korean demonstration).
 3. **Individual sounds -- done.** Implemented standalone against today's
-   architecture (level 2's own type-level half landed as a separate
-   post-hoc pass, not a hierarchical "bucket" constraint level 3 composes
-   with -- "within whatever a level-2 tag bucket allows" still isn't
-   literal).
+   architecture (level 2 landed as a pair of separate post-hoc/layered
+   passes, not a hierarchical "bucket" constraint level 3 composes with --
+   "within whatever a level-2 tag bucket allows" still isn't literal).
    - `phoneme_inventory_strictness`: which individual symbols join the
      inventory. Takes over the existing per-symbol mechanism's own role from
      `source_language_strictness` -- every ungrouped roll
@@ -268,9 +316,10 @@ silently meaning five different things depending on which code path reads it.
      (`_strict_group_members`), `_ensure_floor`'s padding-preference ranking,
      and `_force_include`'s reference-only-symbol gate. Deliberately
      *excludes* whether a whole group fires at all (`_group_reference_bias`
-     -- level 2's own "tag-bucket share" territory, not yet built) and
-     everything cluster/tone/vowel-harmony/word-accent-level, both of which
-     stay on `source_language_strictness` unchanged.
+     -- conceptually level 2's own "tag-bucket share" territory, but left on
+     `source_language_strictness` by design; neither level-2 dial touches
+     it) and everything cluster/tone/vowel-harmony/word-accent-level, both
+     of which stay on `source_language_strictness` unchanged.
    - `phoneme_frequency_strictness`: how closely each already-included
      symbol's own in-word frequency tracks the source's measured per-symbol
      frequency, modelled separately per onset/nucleus/coda. Takes over
@@ -305,15 +354,17 @@ inherited through level 3's cluster cascade (§2) via the existing
 Reuse: `_strict_group_members`'s existing two-level roll (the group fires as
 a whole, then per-member grading) was the originally-envisioned shape for
 how levels 2 and 3 would interact, once tags replaced the hardcoded group
-constants. Level 2's type-level half landed differently in practice: a
-separate post-hoc corrective pass (`_apply_phoneme_character_inventory_
-strictness`) over the already-drawn inventory, leaving the 9 hardcoded
-groups and `_group_reference_bias` untouched -- simpler to implement
-without resolving the alveolo-palatal/pre-aspiration tag-mapping edge
-cases, but means level 2 and level 3 still don't compose as a literal
-nested "bucket" constraint. Revisit if a future pass actually needs that
-composition (e.g. the token-level `phoneme_character_frequency_
-strictness`, or a `place`-based marked-value extension).
+constants. Both level 2 halves landed differently in practice, neither as
+that refactor: the type-level half is a separate post-hoc corrective pass
+(`_apply_phoneme_character_inventory_strictness`) over the already-drawn
+inventory; the token-level half is a layered multiplicative correction
+(`_apply_phoneme_character_frequency_strictness`) on top of level 3's own
+`_resolve_position_multipliers` result. Both leave the 9 hardcoded groups
+and `_group_reference_bias` untouched -- simpler to implement without
+resolving the alveolo-palatal/pre-aspiration tag-mapping edge cases, but
+means level 2 and level 3 still don't compose as a literal nested "bucket"
+constraint. Revisit if a future pass actually needs that composition (e.g.
+a `place`-based marked-value extension).
 
 ## 2. Onset/nucleus/coda-level generation (L, partly data-blocked)
 
