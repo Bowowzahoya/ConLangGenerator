@@ -187,7 +187,25 @@ def test_the_planners_and_between_adjectives_is_re_decided():
 
 
 def _classifier_language():
-    return _plain(_find(lambda g: g.uses_classifiers and not g.noun_classes and g.repeater_rate == 0.0))
+    # Also needs classifier-with-adjective placement to actually follow
+    # `adjective_after_noun` once forced -- not expressible as a single
+    # grammar-field predicate (depends on how `classifier_after_noun` and
+    # the adjective-classifier interaction resolve together), so checked
+    # behaviorally, mirroring the exact scenario
+    # test_a_classifier_can_stand_beside_an_attributive_adjective needs.
+    def _check(lang):
+        language = _with(lang, classifier_with_adjective=True, adjective_after_noun=False, classified_quantifiers=())
+        glosses = _render(language, _adjective("big"), _noun("dog"))[2]
+        if not (glosses[0] == "big" and glosses[1].startswith("classifier-") and glosses[2] == "dog"):
+            return False
+        after = _with(language, adjective_after_noun=True)
+        glosses = _render(after, _noun("dog"), _adjective("big"))[2]
+        return glosses[0] == "dog" and glosses[1].startswith("classifier-") and glosses[2] == "big"
+
+    return _plain(_find(
+        lambda g: g.uses_classifiers and not g.noun_classes and g.repeater_rate == 0.0,
+        check=_check,
+    ))
 
 
 def _classifier_glosses(glosses):

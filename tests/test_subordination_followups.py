@@ -367,7 +367,25 @@ def test_an_if_clause_takes_the_sequenced_tense_unless_the_planner_set_one():
 
 
 def test_correlative_adverbials_front_the_clause_and_add_then():
-    language = _with(_base(), correlative_adverbials=True)
+    # Needs a base whose plain "see" renders with no extra periphrastic
+    # auxiliary (e.g. "aux-irrealis") tacked on, or the exact 3-token tail
+    # this test pins down wouldn't hold -- `_base()`'s own predicate
+    # doesn't check for that, so this adds its own narrower `check` on top
+    # of it rather than widening the shared helper for every other test.
+    def _no_extra_aux(lang):
+        glosses = _render(
+            _with(lang, correlative_adverbials=True),
+            _noun("dog"), _verb("see"), _clause("if", "adverbial", _verb("sleep")),
+        )[2]
+        return glosses[glosses.index("then"):] == ["then", "dog", "see"]
+
+    language = _with(
+        _find(
+            lambda g: not g.has_articles and not g.uses_classifiers and not g.noun_classes and not g.pro_drop,
+            check=_no_extra_aux,
+        ),
+        correlative_adverbials=True,
+    )
     _, _, glosses = _render(language, _noun("dog"), _verb("see"), _clause("if", "adverbial", _verb("sleep")))
     assert glosses.index("sleep") < glosses.index("then") < glosses.index("dog")
     assert glosses[glosses.index("then"):] == ["then", "dog", "see"]

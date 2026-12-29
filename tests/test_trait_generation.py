@@ -149,3 +149,51 @@ def test_vowel_length_affinity_gradient_is_monotonic():
     assert low < neutral < high
 
 
+def test_consonant_length_affinity_gradient_is_monotonic():
+    # The consonant-side counterpart to vowel_length_affinity, same shape --
+    # see TraitProfile.consonant_length_affinity's own docstring.
+    def _geminate_count(inv) -> int:
+        return sum(1 for c in inv.consonants if c.long)
+
+    low = _mean_count({"consonant_length_affinity": -1.0}, _geminate_count)
+    neutral = _mean_count({"consonant_length_affinity": 0.0}, _geminate_count)
+    high = _mean_count({"consonant_length_affinity": 1.0}, _geminate_count)
+    assert low < neutral < high
+
+
+def _mean_prevalence(trait_kwargs: dict, symbol: str, is_vowel: bool, n: int = 200) -> float:
+    # Real caught gap: vowel_length_affinity/consonant_length_affinity used
+    # to only ever decide *whether* a long phoneme joined the inventory,
+    # never how often word_builder.weighted_choice actually draws it once
+    # it's there -- a kept long phoneme always kept its fixed global-pool
+    # default prevalence regardless of how strongly either trait pushed for
+    # or against it. Only averages over the seeds where the symbol was
+    # actually kept at all (the trait also shifts *inclusion* odds, so a
+    # plain unconditional mean would conflate the two effects).
+    hits = []
+    for s in range(n):
+        inv = _inventory(GenerationSpec(prompt="p", seed=s, traits=TraitProfile(**trait_kwargs)))
+        pool = inv.vowels if is_vowel else inv.consonants
+        match = next((p for p in pool if p.ipa == symbol), None)
+        if match is not None:
+            hits.append(match.prevalence)
+    assert hits, f"{symbol!r} was never drawn across {n} seeds at {trait_kwargs!r} -- test is vacuous"
+    return sum(hits) / len(hits)
+
+
+def test_vowel_length_affinity_also_raises_a_kept_long_vowels_own_prevalence():
+    # -1.0 makes the symbol so rarely *included* at all that too few of
+    # 200 seeds keep it to measure its prevalence once kept (the
+    # inclusion-odds effect, already covered by the gradient test above)
+    # -- compare neutral against high instead, where both reliably occur.
+    neutral = _mean_prevalence({"vowel_length_affinity": 0.0}, "aː", is_vowel=True)
+    high = _mean_prevalence({"vowel_length_affinity": 1.0}, "aː", is_vowel=True)
+    assert neutral < high
+
+
+def test_consonant_length_affinity_also_raises_a_kept_geminates_own_prevalence():
+    neutral = _mean_prevalence({"consonant_length_affinity": 0.0}, "kː", is_vowel=False)
+    high = _mean_prevalence({"consonant_length_affinity": 1.0}, "kː", is_vowel=False)
+    assert neutral < high
+
+

@@ -85,6 +85,17 @@ def _nearest(symbol: str, inventory: PhonemeInventory) -> tuple[str, bool]:
     return best_c.ipa, False
 
 
+def nearest_symbol(symbol: str, inventory: PhonemeInventory) -> str:
+    """Public, single-symbol wrapper around ``_nearest`` -- for a caller
+    (``word_class_gen.generate_word_classes``) that just needs to fit one
+    literal curated-profile phoneme against this run's own inventory, not
+    a whole word's worth of segmental repair. Returns ``symbol`` itself
+    when it's already in ``inventory`` (zero feature distance to itself
+    is always the unique minimum), so this is safe to call unconditionally
+    rather than needing a membership check first."""
+    return _nearest(symbol, inventory)[0]
+
+
 def sound_correspondence(old_inventory: PhonemeInventory, new_inventory: PhonemeInventory) -> dict[str, str]:
     """For every symbol in ``old_inventory``, the symbol in ``new_inventory``
     it's nearest to by feature distance -- the exact same per-symbol match

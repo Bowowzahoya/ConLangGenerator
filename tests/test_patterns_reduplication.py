@@ -9,7 +9,7 @@ from conlang_generator.core.grammar import PatternCell, Reduplication
 from conlang_generator.core.lexicon import PartOfSpeech
 from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.core.traits import TraitProfile
-from conlang_generator.generation import inflection_gen, reduplication_gen
+from conlang_generator.generation import inflection_gen, ipa_tokenizer, reduplication_gen
 from conlang_generator.generation.generator import generate_language
 from conlang_generator.generation.sound_change import evolve_language
 from conlang_generator.llm.fake_client import FakeLLMClient
@@ -207,13 +207,18 @@ def test_a_patterned_stem_keeps_the_roots_consonants_in_order():
     pattern = language.grammar.pattern_cells[0]
     pos = {"tense_affixes": PartOfSpeech.VERB, "aspect_affixes": PartOfSpeech.VERB, "number_affixes": PartOfSpeech.NOUN,
            "degree_affixes": PartOfSpeech.ADJECTIVE}[pattern.cell.partition("/")[0]]
+    known = inflection_gen._known_symbols_for(language.phonology)
     for entry in _of(language, pos):
         root = _entry_root(language, entry)
         if root is None:
             continue
         stem = _stem_ipa(language, entry, [pattern.cell])
-        it = iter(stem)
-        assert all(any(ch == sym for ch in it) for sym in root)
+        # Compare whole phoneme symbols, not raw characters: a consonant such as
+        # an aspirated stop is itself more than one character (e.g. "p" + "ʰ"),
+        # so matching char-by-char against multi-character root symbols could
+        # never succeed for them.
+        symbols = iter(symbol for symbol, _ in ipa_tokenizer.tokenize(stem, known))
+        assert all(any(symbol == r for symbol in symbols) for r in root)
         assert stem != entry.ipa
         return
     raise AssertionError("no rooted word")

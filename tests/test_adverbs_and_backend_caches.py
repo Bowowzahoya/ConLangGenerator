@@ -22,8 +22,10 @@ from tests._shared_language import cached_language
 # again, seed=83 -> 1, after phonology generation moved to its own
 # independent rng stream instead of sharing the single spec-seeded stream
 # with romanization/grammar/lexicon -- needs has_overt_copula=True for the
-# copula slot these tests check).
-_SEED = 1
+# copula slot these tests check). Re-found again, seed=1 -> 3, after the
+# romanization rng split (docs/ROADMAP.md section 7) shifted downstream
+# draws the same way.
+_SEED = 3
 
 
 def _language():

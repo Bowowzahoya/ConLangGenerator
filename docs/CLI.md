@@ -169,6 +169,83 @@ top of a looser, more invented sound system is a legitimate choice (a
 deliberately "split" aesthetic), just one worth flagging. The reverse
 (low word strictness, high sound strictness) is normal and silent.
 
+A third, independent dial, `--syllable-splice-rate` (0.0-1.0), coins a
+word by splicing together *syllables* lifted from different real
+`--source-language` words, rather than generating fresh (the normal case)
+or copying/deviating one whole real word (`--word-strictness` above) --
+the result has no real-world counterpart at all. Rolled once per word, not
+every word has to be spliced; which real syllable gets picked favors a
+commonly-tiered one over a rare one (each matched profile's own curated
+`{onset,nucleus,coda}_frequency_tiers`). `--syllable-splice-deviation-rate`
+(0.0-1.0) is what fraction of spliced syllables get a replacement: one roll
+per syllable, and on success exactly one of its onset, nucleus, or coda
+(picked at random) swaps for a different, tier-weighted-common symbol in
+that position instead of staying the donor's literal sound:
+
+```bash
+conlang generate --prompt "a language built from spliced real syllables" --name spliced-demo \
+  --seed 1 --source-language Korean:0.5 --source-language Mongolian:0.5 \
+  --syllable-splice-rate 0.4 --syllable-splice-deviation-rate 0.2 --llm fake
+```
+
+Only takes effect against a `--source-language` with curated real
+vocabulary (`conlang audit-lexicons` lists which ones); a no-op otherwise,
+same as every other optional axis here.
+
+A fourth, independent dial, `--romanization-strictness` (0.0-1.0),
+controls *spelling* only -- not phonology/grammar, which `--strictness`
+above still governs on its own. It's how often a symbol with no inherited
+rule adopts a matched `--source-language`'s own curated romanization
+convention outright, instead of falling through to a structurally-generated
+or generic fallback rule; 0.0 (the default) reproduces today's existing
+soft bias exactly, 1.0 pulls that adoption roll toward certainty:
+
+```bash
+conlang generate --prompt "Korean-biased spelling" --name korean-rom \
+  --seed 11 --source-language Korean --romanization-strictness 1.0 --llm fake
+```
+
+Romanization is drawn from its own independent rng stream, so tuning this
+dial alone never reshuffles the rest of the generation and, in every case
+measured so far, leaves the core lexicon's own chosen words and their IPA
+untouched too. Comparing two independent *fresh* generations that differ
+only in this field is not a full guarantee that grammar never shifts at
+all, though: a handful of inflectional affixes can occasionally come out
+with a different exponent, because the generator deliberately re-rolls an
+affix whenever its *spelled* form collides with another one -- a
+pre-existing, intentional avoidance of two different affixes spelling
+identically, not a bug in this dial (see `docs/ROADMAP.md` section 7 for
+the measured numbers). `--tweak-from` below sidesteps this entirely --
+tweaking an *existing* saved language's romanization strictness never
+re-rolls grammar at all, since it never regenerates grammar in the first
+place.
+
+A fifth, independent dial, `--phoneme-size-strictness` (0.0-1.0), controls
+only the consonant/vowel inventory's own *size* (count, not which sounds) --
+not which sounds are allowed (`--strictness`) or how they're spelled
+(`--romanization-strictness`). 0.0 (the default) leaves size to today's
+existing trait-driven draw; 1.0 pulls it to match the (weighted)
+`--source-language`'s own real size exactly:
+
+```bash
+conlang generate --prompt "Hawaiian-like, small inventory" --name haw-strict \
+  --seed 1 --source-language Hawaiian --phoneme-size-strictness 1.0 --llm fake
+```
+
+Verified directly: Hawaiian (the smallest curated profile, 8 consonants) at
+seed 1 organically draws 11 consonants at the default; `--phoneme-size-
+strictness 1.0` pulls it down to exactly 8. The mirror case (Arabic, the
+largest at 48) pulls a smaller organic draw *up* to exactly 48. This already
+runs inside phonology's own independent `":phonology"` rng stream, so no new
+stream-isolation work was needed -- but that's a narrower guarantee than it
+sounds: it means no *extra* draws and no shifted stream *position*, not that
+grammar/lexicon never change. Grammar's own inflectional-affix forms and the
+lexicon's own coined words are built *from* the inventory, so whenever this
+dial actually changes which symbols end up in it, grammar and lexicon content
+can change too -- a direct content dependency, not a stream-position
+artifact (see `docs/ROADMAP.md` section 1's own design-principles note for
+the fuller finding, which turned out to generalize beyond this one dial).
+
 `--example` takes `gloss=form` (IPA guessed from the spelling),
 `gloss=form|ipa` (explicit pronunciation), `gloss=form|ipa|pos` (also sets
 its part of speech -- one of `noun`, `verb`, `adjective`, `pronoun`,
@@ -500,6 +577,35 @@ true`, and `tone_strategy: postposed_digit` all at once. The same seven
 flags work with `--evolve-from` too, as a deliberate, user-triggered
 orthography reform mid-evolution (see below).
 
+### Forcing specific phonotactics (`--force-onset-exclude`, `--force-coda-frequency`)
+
+The above orthography-forcing flags are spelling-layer only -- they never
+change which *sounds* occur or where. For a purely creative positional
+preference no real source language's own curated data could ever justify
+on its own (e.g. "this one uvular stop should never start a syllable, and
+should show up noticeably more often at the end of one"), two more flags
+force the underlying phonotactics directly, same "guaranteed, not just
+likely" spirit as the orthography flags above:
+
+- `--force-onset-exclude SYMBOL` (repeatable) -- forces a literal IPA
+  symbol out of onset position entirely, including as part of any onset
+  cluster, not just a single-consonant onset.
+- `--force-coda-frequency SYMBOL=MULTIPLIER` (repeatable) -- multiplies
+  that symbol's own in-word sampling weight specifically in coda
+  position (`1.0` is a no-op, `>1.0` makes it more common there, `<1.0`
+  rarer); independent of the symbol's own global `prevalence`.
+
+```bash
+conlang generate --prompt "a language with one unusual coda-only sound" \
+  --name coda-q-demo --llm fake --force-onset-exclude q --force-coda-frequency q=4.0
+```
+
+Both apply after the normal reference-profile-driven phonotactics roll, so
+they win outright over it, and both compose with `--source-language`/
+`--trait` as usual. They also work with `--tweak-from --words regenerate`
+(see below), letting an existing saved language's own vocabulary be
+regenerated under the new constraint without re-rolling its grammar.
+
 ### Evolution (`--years`, with or without `--evolve-from`)
 
 `--years` triggers rule-based diachronic sound change, in either of two
@@ -661,11 +767,7 @@ orthography-forcing flags (`--orthography-style`, `--exotic-symbol-style`,
 spelling -- phonology, grammar, and every word's own IPA stay byte-identical.
 A separate axis from the phonology tweak above: `--words`/`--trait` are
 ignored when any orthography flag is set (the two can't be combined in one
-call -- romanization draws from the same shared `rng` stream grammar/lexicon
-coining also draw from, so changing it inside the same regeneration pass
-phonology-tweaking itself uses would also shift grammar/lexicon output, not
-just the spelling; see `generation.generator.regenerate_orthography`'s own
-docstring):
+call; see `generation.generator.regenerate_orthography`'s own docstring):
 
 ```bash
 conlang generate --tweak-from tweak-base --name tweak-ortho \
@@ -725,6 +827,29 @@ section, pre-filled with the picked language's current dial readings --
 "Preview Tweak" there renders the tweaked script's real glyphs live (an
 inline `@font-face` built from the preview response itself), no save
 required to see whether a trait nudge actually looks right.
+
+**Tweaking romanization-mapping strictness instead of phonology**:
+`--romanization-strictness VALUE` combined with `--tweak-from` re-rolls
+just the romanization scheme (roadmap section 7, `docs/ROADMAP.md`) --
+phonology, grammar, script, and the core lexicon's own chosen words/IPA
+all stay byte-identical, unconditionally (this re-derives only the
+romanization scheme and re-spells the existing lexicon directly, the same
+way orthography-tweaking below does, so it never re-rolls grammar at all
+-- unlike comparing two independent *fresh* generations, see that
+section's note). A fourth axis, checked after orthography/script (which
+still win if either is also set) and before `--trait`/`--words`:
+
+```bash
+conlang generate --tweak-from tweak-base --name tweak-romstrict \
+  --romanization-strictness 1.0 --prompt ignored --llm fake
+```
+
+```
+Tweaked 'tweak-base' -> 'tweak-romstrict' (tweak-romstrict), romanization only.
+consonants: 19 -> 19, vowels: 13 -> 13
+  ...
+Saved to conlangs\tweak-romstrict
+```
 
 **Spelling-pronunciation drift** (low `orality_literacy`, a long enough
 time depth) can also reassign a letter's own conventional reading with no
@@ -1017,11 +1142,13 @@ same data as a hover/click tooltip per word instead, with a coined word
 visually underlined in the accent color.
 
 On-the-fly coinage also consults word strictness (`--word-strictness`, see
-`generate` above) the same way the pregenerated core vocabulary already
-does: a word outside the *generated* vocabulary (narrower than the full
-~496-gloss core-meanings list whenever `--vocabulary-size` is below it,
-the default) gets a chance of being a real word from the matched source
-language instead of an invented one. Verified on `word-strict-demo`
+`generate` above) and syllable splicing (`--syllable-splice-rate`/
+`--syllable-splice-deviation-rate`, see `generate` above) the same way the
+pregenerated core vocabulary already does: a word outside the *generated*
+vocabulary (narrower than the full ~496-gloss core-meanings list whenever
+`--vocabulary-size` is below it, the default) gets the same chance of
+being a real word from the matched source language, or a spliced one,
+instead of an invented one. Verified on `word-strict-demo`
 (`--source-language Dutch --strictness 1.0 --word-strictness 1.0`, "king"
 excluded from its own generated vocabulary):
 

@@ -117,6 +117,18 @@ from conlang_generator.core.traits import GRADED_TRAIT_FIELDS, TraitProfile
 _PROFILES_DIR = Path(__file__).parent / "profiles"
 
 
+FREQUENCY_TIER_WEIGHTS: dict[str, float] = {
+    "very_common": 2.0, "common": 1.0, "uncommon": 0.5, "rare": 0.15,
+}
+"""Shared commonness weights for a profile's own ``{onset,nucleus,coda}_
+frequency_tiers`` -- centered so ``"common"`` (the tier most symbols in any
+position actually fall into) is exactly ``1.0``. Used by
+``phonology_gen._resolve_position_multipliers`` (in-word sampling-frequency
+bias for a run's own generated phonemes) and ``syllable_splice`` (which real
+donor syllable to splice in, and which replacement symbol a deviation picks)
+-- one shared scale so "common" means the same thing in both places."""
+
+
 class ReferenceLanguageProfile(BaseModel, frozen=True):
     name: str
     aliases: tuple[str, ...] = ()
@@ -751,6 +763,11 @@ class ReferenceLanguageProfile(BaseModel, frozen=True):
     typical_vowel_reduction_affinity: float | None = None
     # Added again, same reasoning, for the word-formation pass's own new trait.
     typical_compound_likelihood: float | None = None
+    # Added again, same reasoning (real caught crash, not just a hypothetical
+    # one): consonant_length_affinity joined core.traits.GRADED_TRAIT_FIELDS
+    # as vowel_length_affinity's own consonant-side sibling, and every one of
+    # this constant's names needs a matching typical_* field here unconditionally.
+    typical_consonant_length_affinity: float | None = None
 
     def symbols(self) -> frozenset[str]:
         return frozenset(self.consonants) | frozenset(self.vowels)
@@ -818,7 +835,10 @@ def match_profiles_weighted(
 def blend_toward_reference(
     traits: TraitProfile, weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...], blend_weight: float
 ) -> TraitProfile:
-    """Nudges each of ``traits``' own 15 ``GRADED_TRAIT_FIELDS`` toward
+    """Nudges each of ``traits``' own ``GRADED_TRAIT_FIELDS`` (24, as of
+    ``consonant_length_affinity``'s own addition -- this docstring's count
+    had already drifted stale once before that, so this one's deliberately
+    *not* hardcoded as a fresh number to go stale again) toward
     ``weighted_profiles``' own curated ``typical_<field>`` readings --
     weighted independently of (not instead of) the existing sound/word-
     strictness mechanism, which only ever governs the phonological/

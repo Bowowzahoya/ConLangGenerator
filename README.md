@@ -47,6 +47,12 @@ uv sync --group web
 uv run conlang serve --port 8000
 ```
 
+Or in case of blocking of the application
+
+```
+uv run python -m conlang_generator.cli.main serve --port 8000
+```
+
 Then open `http://localhost:8000`. **Generate** builds and saves a
 language (the same options `conlang generate` takes, via a form --
 prompt, seed, source languages with their own relative weights,

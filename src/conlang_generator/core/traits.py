@@ -46,6 +46,7 @@ GRADED_TRAIT_FIELDS: tuple[str, ...] = (
     "vowel_richness",
     "consonant_richness",
     "vowel_length_affinity",
+    "consonant_length_affinity",
     "word_length_preference",
     "vowel_reduction_affinity",
     "compound_likelihood",
@@ -59,7 +60,17 @@ same grepping discipline `PHONOLOGY_ONLY_TRAIT_FIELDS`'s own docstring
 already uses -- see that constant below for exactly where each one
 plugs in.
 
-``compound_likelihood`` (the 23rd) was added in a later, separate pass --
+``consonant_length_affinity`` was added in a later, separate pass -- direct
+user feedback on a generated language ("much less frequent doubling of
+consonants, more frequent doubling on vowels"): `vowel_length_affinity`
+already existed but had no consonant-side counterpart, and neither trait
+actually affected *usage* frequency once a long phoneme was already in the
+inventory (only whether it joined at all) -- see `PHONOLOGY_ONLY_TRAIT_
+FIELDS`'s own docstring for both fixes. Phonology-generation-only, same as
+its vowel-side sibling.
+
+``compound_likelihood`` (the 23rd before `consonant_length_affinity`, now
+the 24th overall) was added in a later, separate pass --
 a word-formation feature (compounding/derivation/ablaut-style relatedness
 instead of always coining a fresh root), *not* phonology-only (it touches
 the lexicon/grammar coinage path, see `generation.derivation_gen`) and not
@@ -79,6 +90,7 @@ PHONOLOGY_ONLY_TRAIT_FIELDS: tuple[str, ...] = (
     "vowel_richness",
     "consonant_richness",
     "vowel_length_affinity",
+    "consonant_length_affinity",
     "word_length_preference",
     "vowel_reduction_affinity",
 )
@@ -123,7 +135,25 @@ vowels` inclusion roll; `word_length_preference` only ever biases
 `vowel_reduction_affinity` only ever biases `lexicon_gen.py`'s own
 `reduce_unstressed_vowels` boolean for a language with no matched
 source language. None of the seven are read by `grammar_gen.py` or any
-other grammar-adjacent module."""
+other grammar-adjacent module.
+
+`consonant_length_affinity` (the 13th member of this constant, added in
+a later pass alongside the sibling fix below) is confirmed
+phonology_gen.py-only too: it only ever biases `_select_consonants`'s
+own geminate-group inclusion roll, the exact consonant-side counterpart
+`vowel_length_affinity` never had. Both were also extended, in the same
+pass, to actually shift *usage* frequency once a long phoneme already
+exists in the inventory, not just whether it exists at all: a long
+vowel/geminate consonant's own stored `prevalence` -- the weight
+`word_builder.weighted_choice` draws on during syllable-building -- used
+to stay at its fixed global-pool default regardless of how strongly
+either trait pushed for or against it, so a language whose long vowels
+happened to already be included (common even at the neutral default)
+saw literally no behavioral difference from this trait at any value.
+Both selectors now store each kept long phoneme's own already-computed,
+trait-and-reference-biased acceptance rate as its `prevalence` instead
+of leaving the pool default untouched -- the same "reuse the rate you
+already rolled" fix in both places."""
 
 EVOLUTION_TRAIT_FIELDS: tuple[str, ...] = (
     "altitude",
@@ -249,8 +279,23 @@ class TraitProfile(BaseModel, frozen=True):
     vowel_length_affinity: float = Field(default=0.0, ge=-1.0, le=1.0)
     """Positive: phonemic vowel-length contrasts -- raises the
     acceptance rate for every long-vowel member of ``generation.
-    phonology_gen._VOWEL_EXTRAS``. Negative: no length distinction at
-    all."""
+    phonology_gen._VOWEL_EXTRAS``, and that same acceptance rate also
+    becomes the long vowel's own stored ``prevalence`` (how often
+    ``word_builder.weighted_choice`` actually picks it once it's in the
+    inventory), so a strongly negative value also makes an already-
+    included long vowel show up more rarely in real words, not just
+    make inclusion less likely in the first place. Negative: no length
+    distinction at all, or (short of that) rarer use of what length
+    distinction the language does have."""
+    consonant_length_affinity: float = Field(default=0.0, ge=-1.0, le=1.0)
+    """The consonant-side counterpart to ``vowel_length_affinity``, same
+    shape: positive raises the acceptance rate for
+    ``generation.phonology_gen._GEMINATE_GROUP`` as a whole (real
+    Italian/Finnish/Japanese-style geminate consonants) and becomes each
+    kept geminate's own stored ``prevalence``; negative suppresses both
+    inclusion and, for a geminate that's in the inventory regardless
+    (e.g. from a matched source language), how often it actually gets
+    used."""
     word_length_preference: float = Field(default=0.0, ge=-1.0, le=1.0)
     """Positive: long, elaborate words -- tilts ``generation.lexicon_
     gen.choose_syllable_count``'s own weighted choice toward more
@@ -303,6 +348,88 @@ class TraitProfile(BaseModel, frozen=True):
     named languages, but never from outside all of them. Gradeable in
     between. See ``generation.trait_bias.biased_probability``, the shared
     interpolation this reuses throughout."""
+    phoneme_size_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """Level 1 of roadmap section 1's hierarchical strictness (``docs/
+    ROADMAP.md``) -- the first dial carved out of what the single
+    ``source_language_strictness`` used to conflate. How closely the
+    generated consonant/vowel inventory's own *size* (count of phonemes,
+    not which ones) matches the weighted combination of ``source_
+    languages``' own real inventory size. ``0.0`` (the default): size is
+    whatever today's existing trait-driven probabilistic draw (richness
+    traits, the ``_MIN_CONSONANTS``/``_MIN_VOWELS`` floor) happens to
+    produce -- a no-op, byte-identical to this field not existing at all.
+    ``1.0``: the realized size, after padding/trimming, is the source's
+    own weighted-average size exactly (rounded). In between, the realized
+    size is still this run's own organic draw pulled only a *fraction* of
+    the way toward the source's size -- never an independent re-roll, so
+    the dial's own effect still varies seed to seed, only its *pull* is
+    fixed by this field ("a random roll except at exactly 1.0," per the
+    roadmap's own framing). Padding prefers the source's own curated
+    palette (the same ranking ``phonology_gen._ensure_floor`` already
+    uses); trimming removes the weakest, least-reference-backed members
+    first, never below the existing ``_MIN_CONSONANTS``/``_MIN_VOWELS``
+    floor and never a seed-example-forced or reference-only-forced
+    symbol. Draws nothing from ``rng`` -- a pure deterministic pad/trim
+    over the already-drawn inventory (see ``phonology_gen._apply_
+    phoneme_size_strictness``), so this dial never shifts any other
+    draw's own *position* in the ``":phonology"`` rng stream, or the
+    shared ``rng`` grammar/lexicon-coining read from. That is **not**
+    the same as leaving grammar/lexicon unchanged, though -- confirmed
+    directly, and a real, generalizable finding, not specific to this
+    field: grammar's own inflectional-affix forms and the lexicon's own
+    coined words are built *from* the phonology's own inventory, so
+    whenever tuning this dial actually changes which symbols end up in
+    the inventory, grammar and lexicon content can change too, through
+    that direct *content* dependency -- the same "an independent stream
+    isn't a complete guarantee" failure mode the design principles above
+    describe for romanization (section 7), just via a different, more
+    pervasive channel (inventory membership itself, not an orthography-
+    aware collision check). Measured: two fresh generations differing
+    only in this field, where the inventory ends up genuinely different
+    in size, differ in grammar and lexicon ``ipa`` too; the same two
+    generations at a seed where the organic draw already happens to sit
+    at the target size (so the inventory comes out identical either way)
+    leave grammar and lexicon ``ipa`` byte-identical as well. So the only
+    unconditional guarantee is: no extra draws, no shifted stream
+    position, and a true no-op whenever the inventory itself doesn't
+    change -- not "grammar/lexicon never change." Not in
+    ``GRADED_TRAIT_FIELDS`` -- same precedent as ``source_language_
+    strictness``/``romanization_mapping_strictness``/``source_word_
+    strictness``, each with its own dedicated CLI flag (``--phoneme-
+    size-strictness``) instead of going through generic ``--trait``.
+    Like ``source_language_strictness`` itself, only meaningful for
+    *fresh* generation today -- no ``regenerate_*`` tweak entry point
+    exists for it yet (mirroring that same gap for ``source_language_
+    strictness``)."""
+    romanization_mapping_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """The separate dial for *spelling* (``source_language_strictness`` above
+    only governs which sounds/phonology/grammar are allowed, not how they get
+    written down). How often a symbol with no inherited rule adopts a matched
+    ``source_languages`` profile's own curated romanization convention
+    outright, instead of falling through to a structurally-generated or
+    generic fallback rule -- see ``generation.romanization_gen._rules_for_
+    symbol``/``_strict_weight``, which this feeds instead of
+    ``source_language_strictness``. ``0.0`` (the default) reproduces today's
+    existing soft bias exactly (``_strict_weight`` is a no-op at ``0.0``).
+    ``1.0`` pulls that adoption roll toward certainty. Fresh generation draws
+    romanization from its own independent rng stream
+    (``f"{spec.seed}:romanization"``), so tuning this dial alone never
+    reshuffles the shared ``rng`` grammar/lexicon-coining draw from (verified:
+    that stream's own draw sequence is byte-identical regardless of this
+    field). It also leaves the core lexicon's own chosen words and their
+    ``ipa`` untouched in every case measured so far. Comparing two *fresh*
+    generations that differ only in this field can still very occasionally
+    turn up a different exponent for an *inflectional affix*, though:
+    ``inflection_gen.resolve_collisions``/``derivation_gen.roll_derivation``/
+    ``paradigm_gen.roll_paradigms`` deliberately re-roll an affix whenever its
+    *spelled* form collides with another one, so a changed romanization
+    scheme can occasionally change which affixes count as colliding -- a
+    pre-existing, intentional avoidance of two different affixes spelling
+    identically, not a stream-position artifact. ``generator.
+    regenerate_romanization`` (tweaking an *already-saved* language) sidesteps
+    that entirely -- it never re-runs those three functions at all, so its
+    own guarantee is unconditional: grammar always comes out byte-identical,
+    confirmed at real vocabulary scale too, not just in a small test."""
     source_word_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
     """The separate dial for real *words* (``source_language_strictness``
     above only governs which sounds are allowed). It decides both how many
@@ -312,6 +439,31 @@ class TraitProfile(BaseModel, frozen=True):
     variants restricted to the allowed sounds. See ``generation/
     real_words.py``. A high value with a much lower sound strictness is
     allowed but warned about (a split vocabulary)."""
+    syllable_splice_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    """A third, independent dial for ``source_languages``-derived vocabulary,
+    alongside ``source_language_strictness`` (sounds) and
+    ``source_word_strictness`` (whole real words): the per-word chance that a
+    freshly coined word is built by splicing together syllables lifted from
+    ``source_languages``' own curated real vocabulary, instead of generating
+    one from this run's own rolled inventory the normal way. ``0.0`` (the
+    default) never splices, reproducing today's behavior exactly; ``1.0``
+    splices every coined word. Unlike ``source_word_strictness``, which
+    copies/deviates one real word *whole* per gloss, this recombines
+    syllable-sized fragments from (potentially many) different real words
+    into a word with no real-world counterpart at all -- see
+    ``generation/syllable_splice.py``. A no-op without a matched
+    ``source_languages`` entry that has curated real vocabulary."""
+    syllable_splice_deviation_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    """What fraction of spliced syllables get a replacement: one roll per
+    syllable (not three independent ones), and on success exactly one of
+    its onset/nucleus/coda (chosen uniformly) is swapped for a *different*
+    symbol in that same position instead of kept as the donor syllable's
+    literal sound -- ``0.0`` (default) never deviates. The replacement is
+    drawn from the donor language's own ``{onset,nucleus,coda}_frequency_
+    tiers`` (see ``ReferenceLanguageProfile``), weighted so a commonly-
+    tiered symbol is picked more often than a rare one -- the same tier
+    weighting ``phonology_gen._resolve_position_multipliers`` already uses
+    elsewhere. Only meaningful alongside ``syllable_splice_rate`` > 0."""
     source_language_weights: tuple[float, ...] = ()
     """Relative influence of each same-index entry in ``source_languages``
     -- empty (the default) means every named language is weighted

@@ -45,6 +45,18 @@ def test_regenerate_script_is_reproducible():
     assert a == b
 
 
+def test_regenerate_script_records_its_own_provenance_in_history():
+    # So a saved tweak's own lineage is self-documenting -- the exact gap
+    # found on the real `moorian-base` language (its `history` field never
+    # recorded the regenerations/grafts it actually underwent), fixed
+    # prospectively for every `regenerate_*` tweak, not just this one.
+    base = _base()
+    tweaked = regenerate_script("Tweaked", base, {"dot_prevalence": 0.5})
+    assert tweaked.history[:-1] == base.history
+    assert "dot_prevalence=0.5" in tweaked.history[-1]
+    assert base.name in tweaked.history[-1]
+
+
 def test_regenerate_script_only_applies_non_default_overrides():
     # An override field left unset keeps whatever the base language's own forced_script_traits
     # already had for that dial, the same "force just the dials you set" shape ScriptTraitsForce

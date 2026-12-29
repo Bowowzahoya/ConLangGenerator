@@ -10142,3 +10142,364 @@ reading code or one-off ad hoc scripts.
   sideways stubs (the last as one continuous crossbar) with a flush, notch-free junction at the stem,
   re-confirmed via a dedicated large-scale single-glyph close-up render after the flush fix (the
   base-width fix alone still showed the cut-out square at that zoom level).
+
+  - **A real-world worldbuilding use case (generating "Moorian" conlangs) surfaced two phonology bugs
+  and two missing knobs, fixed/added, then exercised end to end -- done.** Direct user feedback on an
+  actual 513-word generated language: "in ghiex (climb), x is not listed under the magnification
+  button"; "Egomoon (name) taken over with a capital e, even though no other words have capitals"; "q
+  only as ending of vowels, occurring more often"; "much less frequent doubling of consonants, more
+  frequent doubling on vowels."
+
+  **Phantom-phoneme bug (real, root-caused).** `word_class_gen.generate_word_classes` adopted a matched
+  reference profile's own curated `WordClass.suffix`/`prefix`/`suffix_alt` literal IPA symbols verbatim
+  (e.g. Mongolian's real citation-form suffix `[e, x]`, from `mongolian.yaml`) without checking whether
+  those literal symbols were actually drawn into *this run's own* `PhonemeInventory` -- phonology
+  selection is an independent probabilistic roll, so a run can get `/ɣ/` (voiced counterpart) instead of
+  `/x/` and never draw `/x/` at all, producing a word whose `ipa` contains a symbol absent from the
+  language's own declared inventory (silently breaking the web UI's sound-info popover for it). Fixed
+  generically: new public `phoneme_fit.nearest_symbol(symbol, inventory) -> str` (thin wrapper around
+  the module's existing private `_nearest`), and a new `word_class_gen._fit_curated_class(word_class,
+  inventory) -> WordClass` that refits every curated symbol through it before adoption -- works for any
+  future language, any curated profile, any symbol, not just this one case.
+
+  **Capitalization bug (not what it first looked like).** Not just "Egomoon" -- all 13 of this run's
+  seed words turned out capitalized in the authoring source (an inconsistency with the rest of the
+  lexicon's lowercase convention), fixed by lowercasing the seed data itself rather than patching
+  symptoms downstream.
+
+  **Two new, narrow, explicit-force knobs (direct user request: "I'm totally fine with regenerating and
+  new knobs").** Neither "q coda-only, more often" nor "less consonant doubling, more vowel doubling" had
+  any existing lever -- real Korean/Mongolian have no `/q/` at all, so no curated reference-profile data
+  could ever bias its positional behavior; that part is inherently a one-off creative override, not
+  something derivable from real-language curation.
+
+  New `PhonotacticsForce(BaseModel, frozen=True)` (`core/phonology.py`, alongside `SyllableStructure`):
+  `exclude_onset: tuple[str, ...]` and `coda_frequency_multiplier: tuple[tuple[str, float], ...]`, wired
+  onto `GenerationSpec.forced_phonotactics` (default empty/no-op), applied in `phonology_gen.
+  generate_phonology` right before the final `SyllableStructure(...)` construction -- merged into
+  `excluded_onset_consonants` and `coda_symbol_multipliers` respectively, the force always winning
+  outright over the normal reference-profile-driven roll, same "explicit beats inferred" precedent every
+  other `forced_*` field in this project already has. A real bug caught immediately on first real use,
+  not just hypothetically: a single-consonant onset exclusion is checked directly in `is_valid_syllable`,
+  but `allowed_onset_clusters`/`_triples`/`_quads` are separate whitelists that check never cross-
+  references -- `word_builder` could still hand out e.g. `('q', 'j')` as a legal onset cluster even with
+  `q` forced out, since generic cluster synthesis (`sonority.thin_cluster_pairs`) draws from the whole
+  inventory, not just curated data. Fixed by also scrubbing any cluster/triple/quad containing an
+  excluded symbol at the same merge point. New CLI flags `--force-onset-exclude SYMBOL` (repeatable) and
+  `--force-coda-frequency SYMBOL=MULTIPLIER` (repeatable, via new `_parse_coda_frequency_overrides`).
+
+  New unipolar-feeling but bipolar `consonant_length_affinity` trait (24th `GRADED_TRAIT_FIELDS` member,
+  13th `PHONOLOGY_ONLY_TRAIT_FIELDS` member), the consonant-side mirror of the existing
+  `vowel_length_affinity`: biases `_GEMINATE_GROUP`'s own inclusion probability in `_select_consonants`,
+  same shape as the vowel trait's own long-vowel inclusion bias. Required a matching
+  `typical_consonant_length_affinity: float | None = None` on `ReferenceLanguageProfile`
+  (`reference_languages/__init__.py`) -- `blend_toward_reference` iterates every `GRADED_TRAIT_FIELDS`
+  name unconditionally via `getattr(profile, f"typical_{field}")`, so omitting it crashes (not just
+  silently abstains) the moment any request names `source_languages` at all; caught by actually running
+  a real generation with both source languages and the new trait together, not just unit tests.
+
+  **Deeper gap found and fixed while building the above, not just the two literal asks.** Both
+  `vowel_length_affinity` and the new `consonant_length_affinity` previously only ever affected whether a
+  long phoneme got *included* in the inventory at all (a one-time probabilistic gate) -- never how often
+  an already-included long phoneme actually gets *drawn* during word-building, which is governed
+  entirely by the phoneme's own fixed `prevalence` field, untouched by either trait. Fixed in
+  `phonology_gen.py`: `_select_vowels` now stores the already-computed, trait-biased inclusion rate as
+  the long vowel's own `prevalence` (`extra.model_copy(update={"prevalence": rate})`) instead of keeping
+  the vowel's generic prevalence; `_select_consonants`'s geminate block does the same with
+  `geminate_probability`. A trait that only ever gated *whether* a sound exists, never *how often* it's
+  actually used once included, turned out to be the real reason "much less frequent doubling" couldn't
+  be expressed by inclusion-rate tuning alone.
+
+  **`regenerate_phonology`/`regenerate_phonology_adapt_words` gained an optional `forced_phonotactics:
+  PhonotacticsForce | None = None` parameter**, so the new force flags also work through `--tweak-from
+  --words regenerate`/`adapt`, not just fresh `generate` -- `None` (the default) leaves the base
+  language's own existing value completely untouched, matching every other field these two functions
+  don't explicitly override; the CLI only ever passes a non-`None` override when the user actually gave
+  `--force-onset-exclude`/`--force-coda-frequency` on that invocation, never an empty-but-present one
+  that would silently reset a previously-forced value back to a no-op.
+
+  **Three more "every `GRADED_TRAIT_FIELDS` member needs a matching X" completeness gaps**, the same
+  shape as the `typical_consonant_length_affinity` one above, caught by three different means rather
+  than all at once: `webui/glossary.py`'s own `TRAIT_GLOSSARY` dict (caught by the full, non-`--testmon`
+  suite -- `tests/test_glossary.py`'s own completeness tests, which `--testmon` never selected because
+  nothing in their own coverage profile touches `core/traits.py` directly); two hardcoded test-literal
+  enumerations, `test_options_endpoint_serves_the_phonology_only_trait_fields`'s set and
+  `test_options_endpoint_lists_the_graded_trait_fields`'s `== 23` count (same full-suite run, same
+  reason `--testmon` missed them -- a literal list of names has no "coverage" of the field that's
+  missing from it); and the frontend's own `index.html`'s `TRAIT_SECTION` map, deciding which summary
+  section (phonology/grammar/tones/orthography) a trait badge renders under -- this one is pure
+  client-side JS, outside pytest's reach entirely, and was only caught by live-verifying the actual
+  regenerated "moorian-base" in the running web UI (see below): `consonant_length_affinity` was present
+  in the language's own data and in `/api/options`' glossary (confirmed via direct `curl`), yet never
+  appeared as a badge anywhere on the Inspect page until `TRAIT_SECTION` also got the new key. All four
+  now carry it; no remaining consumer of `GRADED_TRAIT_FIELDS` silently drops the new trait.
+
+  Verified: new unit tests in `tests/test_word_class_gen.py` (curated-class refitting, both as a direct
+  unit test and end-to-end across 100 seeds with a real affected source language), `tests/
+  test_trait_generation.py` (`consonant_length_affinity`'s own inclusion gradient; both traits' own
+  prevalence-rescaling, checked by averaging a kept symbol's `prevalence` across many seeds, not just its
+  inclusion rate), `tests/test_phonology_realism.py` (`PhonotacticsForce`'s exclusion/frequency-override
+  mechanics, the merge-not-replace behavior, the cluster-scrubbing fix specifically exercised and
+  asserted non-vacuous, and a true no-op default), and `tests/test_tweak_from_cli.py` (the new
+  `forced_phonotactics` parameter actually threading through `--tweak-from --words regenerate`), plus
+  fixes to two pre-existing hardcoded enumerations in `tests/test_tweak_webui.py`/`tests/test_webui.py`
+  (the completeness gaps above). `--testmon` clean throughout; a full, non-`--testmon` run (the real
+  reason for running one at all, per this project's own testing guidance) caught the three completeness
+  gaps above that `--testmon`'s coverage-based selection structurally can't see -- fixed, then reconfirmed
+  with another full run, clean: 2514 passed, 17 skipped, 0 failed. Live-verified: the real previously-generated "moorian-base"
+  language was fully regenerated with the new knobs (`consonant_length_affinity=-0.8`,
+  `vowel_length_affinity=0.7`, `--force-onset-exclude q --force-coda-frequency q=4.0`) plus its prior
+  Latin-grammar structural graft reapplied on top (same seed, byte-identical structural picks, confirming
+  reproducibility) -- confirmed concretely in the regenerated data: zero true geminate consonants remain
+  in the inventory at all; `q` appears in ~5% of the lexicon (26/513 words), always via a legal coda
+  placement (generation would have hit the engine's own `is_valid_syllable` assertion immediately
+  otherwise); long vowels appear in nearly every freshly-coined word; the 13 previously-capitalized seed
+  words are now lowercase while the 10 intentionally-proper-noun `place_name_N` seed examples correctly
+  remain capitalized; and no real (non-seed) lexicon entry contains a phantom phoneme absent from the
+  language's own declared inventory. Also confirmed via the actual running web UI (not just `curl`
+  against `/api/options`): after the `TRAIT_SECTION`/`TRAIT_GLOSSARY` fixes, the Inspect tab's
+  Phonology section shows a `consonant_length_affinity: -0.80` badge for the regenerated "moorian-base"
+  whose click-to-popover now renders the real glossary text instead of "(no description available)".
+
+  **Syllable splicing**, the other half of the earlier "source Korean/Mongolian syllables" worldbuilding
+  ask ("both should be options": positional sound-prevalence statistics, already built the prior pass via
+  `onset/nucleus/coda_frequency_tiers`, and literal syllable splicing, missing until now). New module
+  `generation/syllable_splice.py`: a `DonorSyllable` (onset/nucleus/coda tuple) is extracted from every
+  "clean" (single-vowel-nucleus) syllable across a curated real language's own vocabulary
+  (`reference_languages/real_lexicon.real_words`), reusing `real_stress.tokens`/`syllable_starts` --
+  already-proven real-word syllabification, not a new syllabifier -- and skipping any syllable whose
+  nucleus is a fused diphthong/offglide rather than mis-splitting it (an explicit, documented
+  simplification). `build_spliced_word` fills `num_syllables` slots by picking a donor syllable per slot
+  (two-level weighting: which matched profile, by `source_language_weights`; then which of its own donor
+  syllables, by `_commonness` -- the average of each member symbol's own tier weight against *its own
+  position's* tiers, reusing `_FREQUENCY_TIER_WEIGHTS`, now promoted from `phonology_gen` to a shared
+  public `reference_languages.FREQUENCY_TIER_WEIGHTS` since both modules need the identical scale),
+  optionally deviating each syllable's onset/nucleus/coda independently (`syllable_splice_deviation_rate`,
+  each slot replaced wholesale by a fresh tier-weighted draw from that donor language's own frequency
+  tiers, never a partial cluster edit), then fitting every symbol to this run's own actual inventory
+  (`phoneme_fit.nearest_symbol`, the same single-symbol fit `word_class_gen` already uses) and repairing
+  for structural legality by progressively simplifying (drop coda, narrow onset to its nucleus-adjacent
+  consonant, drop onset) before falling all the way back to a freshly-built syllable
+  (`word_builder._build_syllable_parts`, reusing the project's own established cross-module-private-call
+  precedent, e.g. `affix_position_gen.py`/`derivation_gen.py` already call it the same way) -- the
+  "honest fallback over fabrication" discipline `_build_coda` already practices, extended to a donor that
+  doesn't fit at all (rare).
+
+  `word_builder.build_word` gained one new optional parameter, `prebuilt_syllables` (default `None`,
+  every pre-existing call site unaffected): when given, the syllable-generation loop is skipped and the
+  given `(onset, nucleus, coda)` sequence is used directly, but everything downstream -- word-level
+  phonology, stress, word accent, vowel reduction, final assembly -- still runs exactly as it does for a
+  normally-generated word. This means a spliced word still gets *this* language's own suprasegmental
+  dressing; only its raw segmental material comes from elsewhere -- deliberately not vowel-harmony-aware
+  on the donor's own nucleus (another explicit, documented limitation: a spliced word can read as a
+  harmony exception, same as a real loanword often does).
+
+  Two new `TraitProfile` fields, `syllable_splice_rate`/`syllable_splice_deviation_rate` (0.0-1.0,
+  default 0.0, a true no-op with zero extra `rng` draws at the default, same discipline every other
+  optional axis in this project already follows) -- deliberately *not* added to `GRADED_TRAIT_FIELDS` or
+  `PHONOLOGY_ONLY_TRAIT_FIELDS` (same "dedicated dial, not a `--trait`-settable worldbuilding field"
+  precedent `source_word_strictness`/`source_language_strictness` already set), so this sidesteps the
+  whole "every `GRADED_TRAIT_FIELDS` member needs a matching X" gap class entirely -- no `typical_*`
+  field, no glossary entry, no frontend `TRAIT_SECTION` entry needed. Wired into `lexicon_gen.
+  build_pending_word` (rolled once per gloss, not once per candidate, so a word's several candidates
+  don't flip between spliced and generated) and threaded through `propose_word`/`generator.py`'s core-
+  vocabulary coinage/`translation/expansion.py`'s on-the-fly coinage, the same three call sites
+  `source_word_strictness` already reaches. New CLI flags `--syllable-splice-rate`/
+  `--syllable-splice-deviation-rate`, validated and applied the same way `--word-strictness` already is.
+  Deliberately CLI-only for now, not wired into the web UI -- the same precedent the prior pass's
+  `--force-onset-exclude`/`--force-coda-frequency` already set (confirmed: neither appears anywhere under
+  `webui/`), not an oversight.
+
+  Verified: new `tests/test_syllable_splice.py` (donor extraction shape and determinism, an unknown
+  profile name yielding no donors, commonness ranking a very-common-tiered donor above a rare one, tiered
+  deviation draws only ever returning a tiered member and `None` when a position has no tiers at all,
+  deviation at rate 0 being a true no-op and at rate 1 eventually changing every slot across many seeds,
+  `_choose_donor` actually favoring a heavily-weighted source language over a lightly-weighted one,
+  `build_spliced_word` returning `None` with no curated donor and producing exactly `num_syllables`
+  structurally-valid syllables otherwise, determinism for a fixed `rng` state, `build_word`'s new
+  `prebuilt_syllables` parameter used verbatim and its `None` default matching the pre-existing
+  byte-identical behavior, `syllable_splice_rate=0.0` matching plain generation exactly, a full
+  `syllable_splice_rate=1.0` lexicon never containing a phantom phoneme outside the run's own declared
+  inventory, and a no-op with no matched `source_languages` at all). Live-verified via the CLI: `conlang
+  generate --prompt "splice test" --name splice-smoke-test --source-language Korean:0.5 --source-language
+  Mongolian:0.5 --syllable-splice-rate 0.6 --syllable-splice-deviation-rate 0.3 --llm fake` produced a
+  44-word lexicon with plausible Korean/Mongolian-flavored spliced forms (e.g. "tsau:germo" /tsɔːˈkermɔ/
+  for "wind", "khok'ma" /khɔkʼma/ for "tree") and no crash; the smoke-test language directory was deleted
+  afterward (throwaway verification, not a language meant to be kept).
+
+  **Follow-up correction: deviation is one roll per syllable, not three independent ones.** The initial
+  `_deviate` rolled onset/nucleus/coda independently at `deviation_rate` each; across a syllable that
+  compounds to a higher "any replacement" probability than the parameter itself
+  (`1 - (1-rate)**3` -- ~66% at `rate=0.3`, not 30%), which didn't match the original request's own
+  phrasing ("a chance of deviating... by changing an onset, nucleus *or* coda" -- one event, naming which
+  slot it touches) or a later ask to literally measure "30% of spliced syllables having a replacement."
+  Fixed: `_deviate` now rolls once per syllable and, on success, replaces exactly one of the three slots
+  (`rng.choice`), so `syllable_splice_deviation_rate` is directly the real measured fraction. Verified via
+  a dedicated statistical test (`_deviate` at rate 0.3 over 4000 trials, with `_tiered_draw` monkeypatched
+  to a fixed guaranteed-different symbol so a coincidental same-symbol redraw can't mask whether the roll
+  actually fired) landing within 0.25-0.35, and a determinism test confirming exactly one slot changes
+  each time at `deviation_rate=1.0`.
+
+  **Follow-up addition: spliced entries tagged in `LexicalEntry.notes`.** `build_spliced_word` now returns
+  a `SplicedWord(syllables, source_languages)` NamedTuple instead of a bare list -- `source_languages` is
+  every distinct donor profile actually drawn from across the word's syllables, deduplicated in
+  first-encountered order. `lexicon_gen.build_pending_word` threads this through its `finish()` closure
+  via a `{candidate_string: source_languages}` side-dict built alongside the per-candidate build loop (the
+  per-gloss `use_splice` roll means every candidate in one gloss's set is uniformly spliced or not, so no
+  cross-candidate ambiguity), setting `notes=f"spliced word: {', '.join(languages)}"` on the finished
+  entry -- the same convention `real_words.py` already uses for a whole-word borrowing (`"real word: X"`).
+  This is what makes the splice rate/multi-language mixing *measurable* on a real saved lexicon instead of
+  only inferable; confirmed no existing code assumes `LexicalEntry.notes` only ever holds a fixed known
+  set of values (grepped every `.notes` use site in `src/`).
+
+  **Verified concretely on the real `moorian-base` language**, answering a direct follow-up question
+  about multi-language mixing and the requested rates on real (not toy) data: regenerated `moorian-base`
+  with its exact original full parameter set (same seed, seed-words CSV, traits, forced orthography) plus
+  `--syllable-splice-rate 0.8 --syllable-splice-deviation-rate 0.3`, reapplying the same Latin-grammar
+  graft script used in the prior pass. Measured directly from the saved lexicon's own new `notes` tags: of
+  490 entries actually eligible for splicing (513 total minus 23 literal seed words, which bypass coinage
+  entirely by design), 363 (74.1%) were spliced -- near the requested 0.8, inside the same 0.65-0.95
+  statistical band a dedicated multi-word unit test already validates the mechanism against for one
+  ~500-word run. 38 of the spliced entries drew from *both* Korean and Mongolian within the same word
+  (different syllables from different donor languages), directly confirming multi-source-language
+  splicing works on real generated data, not just in the abstract
+  (`test_build_spliced_word_can_draw_from_more_than_one_source_language`, which also exercises this
+  directly: a weighted two-profile pool, 50 seeds, asserting both languages show up together in at least
+  one 5-syllable word).
+
+  **Roadmap section 7 (romanization mapping strictness) -- done, with a documented residual
+  limitation.** New `TraitProfile.romanization_mapping_strictness` (`core/traits.py`), a dedicated
+  `--strictness`-shaped dial for *spelling* only, feeding `romanization_gen._rules_for_symbol`'s own
+  adoption-roll instead of `source_language_strictness` (which still governs phonology/grammar alone, same
+  as before). Fresh generation's own `generate_language` now also draws romanization from its own
+  independent `random.Random(f"{spec.seed}:romanization")` stream instead of the single shared `rng`
+  grammar/lexicon coining draw from -- the same `":phonology"`-stream precedent item 1 already set, closing
+  the asymmetry item 9's own entry above flagged ("no independent `":romanization"` stream exists the way
+  phonology's own does"). Verified directly, not assumed: instrumenting `random.Random.random` to log every
+  draw from the shared stream showed a byte-identical 2574-value sequence across two otherwise-identical
+  80-word generations differing only in this field.
+
+  New `generator.regenerate_romanization(name, language, new_strictness, llm_client)` tweak entry point --
+  unlike `regenerate_orthography` (which predates the stream split and re-derives romanization directly,
+  see that entry above), this is the simpler "edit the spec, call `generate_language` again" shape
+  `regenerate_phonology` already uses, now sound for romanization too since its stream is independent.
+  Wired via a new `--romanization-strictness` CLI flag (fresh generation) and a fourth `--tweak-from` axis,
+  checked after orthography/script (same silent-precedence pattern every other axis already sets).
+
+  **The residual limitation, found by testing at real vocabulary scale, not assumed away.** At small scale
+  (80 words) two generations differing only in this field reproduce byte-identical lexicon IPA and
+  glosses, and identical grammar *typology* (word order, morphological type, cases, tenses) -- but *not*
+  always fully identical grammar in general. Root cause, traced concretely (not guessed): `inflection_gen.
+  resolve_collisions`/`derivation_gen.roll_derivation`/`paradigm_gen.roll_paradigms` all take the *current*
+  `RomanizationScheme` as an input and deliberately re-roll an inflectional affix whenever its own *spelled*
+  form collides with another affix's -- a pre-existing, intentional avoidance of two different affixes
+  spelling identically, not a stream-position artifact (confirmed: the shared `rng`'s own draw sequence is
+  unaffected; only these collision-aware functions' downstream *content* choices are). At small scale this
+  essentially never fires; tested live against the real `moorian-base` (512 words) by generating two
+  directly-comparable romanization-only tweaks of it (strictness 0.3 and 1.0, both through the same
+  `regenerate_romanization` call), it's noticeable: 68.2% identical romanization, 76.2% identical lexicon
+  IPA between them -- real, not negligible. Documented rather than silently patched over (`romanization_
+  mapping_strictness`'s own docstring, `regenerate_romanization`'s own docstring, `docs/CLI.md`); fixing it
+  for real would mean switching those three functions' own collision check from spelled form to something
+  romanization-independent, a larger, separate change out of this pass's scope.
+
+  **A second, unrelated finding surfaced while live-testing on `moorian-base`, flagged rather than chased
+  down in this pass:** replaying `moorian-base`'s own saved `spec` through a plain `generate_language` call
+  with *zero* trait changes reproduces only 23/513 (4.5%) of its own lexicon's IPA. Its own `history:` field
+  reads only `"generated core language"`, but the syllable-splicing entry earlier in this document records
+  that `moorian-base` was later regenerated with a different `syllable_splice_rate` and had a "Latin-grammar
+  graft script" reapplied -- a real, deliberate history its `history:` field was never updated to reflect.
+  This means the whole `--tweak-from`-on-`moorian-base` family (phonology/orthography/script/romanization
+  alike, not just this pass's own new axis) doesn't currently give a clean "only this one axis changed"
+  result for this specific language -- a pre-existing provenance gap, not something this pass introduced or
+  fixed.
+
+  **Follow-up: both of the above fixed, on direct request, rather than left as documented limitations.**
+
+  **The `resolve_collisions` coupling, fixed for the path that actually matters.** `generator.
+  regenerate_romanization` no longer calls `generate_language` at all. Rewritten to the exact shape
+  `regenerate_orthography` already uses: a fresh `RomanizationScheme` from its own independent
+  `":romanization-tweak"` stream (a new, third stream name, distinct from fresh generation's own
+  `":romanization"` and `regenerate_orthography`'s own `":orthography-tweak"`, so repeated tweaks of either
+  kind never collide), then every lexicon entry re-spelled from its own unchanged `ipa` -- grammar is never
+  touched, so `resolve_collisions`/`roll_derivation`/`roll_paradigms` never run again and can't re-roll
+  anything. Re-verified on the real `moorian-base`: two romanization-only tweaks (strictness 0.3 and 1.0)
+  against the same base now show grammar and phonology 100% identical (confirmed via direct equality, not
+  sampled) and all 513/513 lexicon entries' own IPA identical -- only romanization differs (223/513 and
+  335/513 identical to the base's own spelling respectively, 147/513 identical to each other). The residual
+  coupling documented above is now scoped precisely to comparing two independent *fresh* generations that
+  differ only in this trait (`generate_language` itself still runs those three functions, by design, since a
+  fresh generation has no "before" to preserve) -- `romanization_mapping_strictness`'s own docstring and
+  `docs/ROADMAP.md` section 7 updated to say so precisely instead of the earlier blanket caveat.
+
+  **The `moorian-base` provenance gap, fixed by hand plus closed off prospectively.** `conlangs/moorian-
+  base/meta.yaml`'s own `history:` field corrected from a single misleading `"generated core language"`
+  entry to the real sequence this document's own past entries already establish: the original generation,
+  an undated Latin-style structural grammar graft (its own original script/parameters were never recorded
+  anywhere in this repo and are not recoverable -- stated honestly as a gap rather than invented), the
+  `consonant_length_affinity`/`vowel_length_affinity`/onset-`q`-exclusion/coda-frequency regeneration with
+  that graft reapplied, and the `syllable_splice_rate` regeneration with the graft reapplied again. More
+  importantly, closed off from recurring: every `regenerate_phonology`/`regenerate_phonology_adapt_words`/
+  `regenerate_orthography`/`regenerate_script`/`regenerate_romanization` call now appends a one-line
+  `"tweaked phonology/orthography/script/romanization from 'X' (slug): ..."` entry to the *base* language's
+  own `history` (not a fresh `("generated core language",)` stamp, which `generate_language` always sets
+  unconditionally and which would otherwise silently overwrite the real lineage on every phonology tweak) --
+  the same `self.history + (reason,)` convention `Language.with_new_words`/`with_new_idiom` already use for
+  lexicon-level changes, just applied to the "create a new, separately-named tweaked language" case too.
+  `regenerate_phonology_adapt_words` appends a second entry on top of `regenerate_phonology`'s own, since it
+  changes that function's default "recoin fresh" behavior to "adapt the old words instead" -- a real,
+  separate fact worth its own line. Verified with a new test per function (`test_regenerate_phonology.py`,
+  `test_regenerate_orthography.py`, `test_regenerate_script.py`, `test_romanization_mapping_strictness.py`):
+  each asserts the base's own history is preserved as a strict prefix and the new entry names both the base
+  language and the actual override applied. This only prevents the gap for tweaks that go through these
+  committed functions -- a future one-off script that regenerates and overwrites a saved language outside
+  them (the same way the original Latin-grammar graft apparently was) still needs to append its own history
+  entry by hand, since there is no way for the codebase to intercept that.
+
+  **Roadmap section 1, level 1 (`phoneme_size_strictness`) -- done; levels 2-3 remain open.** New
+  `TraitProfile.phoneme_size_strictness` (`core/traits.py`), the first dial carved out of the single
+  `source_language_strictness`, governing only the generated consonant/vowel inventory's own *size* (phoneme
+  count, not which ones) -- `0.0` (default) leaves size to today's existing trait-driven probabilistic draw;
+  `1.0` pulls it to match the weighted combination of matched `source_languages`' own real size exactly;
+  in between, the realized size is still this run's own organic draw pulled only a fraction of the way
+  toward the source's size, never an independent re-roll. New `phonology_gen._weighted_source_size`/
+  `_apply_phoneme_size_strictness` helpers, called at the tail of `_select_consonants`/`_select_vowels`
+  right after their existing `_ensure_floor` call -- padding reuses `_ensure_floor`'s own candidate ranking
+  (prefer the reference palette, then higher prevalence); trimming is the mirror (prefer removing symbols
+  *not* in the reference palette, then lowest prevalence), never below the existing `_MIN_CONSONANTS`/
+  `_MIN_VOWELS` floor or a seed/reference-forced symbol. New `--phoneme-size-strictness` CLI flag, applied
+  only for fresh generation (no `regenerate_*` tweak entry point -- matches `source_language_strictness`'s
+  own existing gap, not a new one). Takes no `rng` parameter at all -- a pure deterministic pad/trim, so it
+  adds no draws and never shifts any other draw's own position, inheriting the existing `":phonology"`
+  stream's isolation for free (unlike section 7's romanization work, no new stream-split was needed here,
+  since consonant/vowel selection already ran inside that stream).
+
+  Verified directly (`uv run python`, listing every curated profile's own consonant/vowel counts): Hawaiian
+  is the smallest curated consonant inventory (8, exactly `_MIN_CONSONANTS`) and Arabic the largest (48).
+  At seed 1, Hawaiian-sourced generation organically draws 11 consonants at the default and is pulled down
+  to exactly 8 at `phoneme_size_strictness=1.0`; Arabic-sourced generation organically draws 24 and is
+  pulled up to exactly 48. An in-between value (0.5) lands strictly between the two extremes, confirming
+  the "pulled a fraction of the way, not an independent re-roll" semantics.
+
+  **A real, generalizable finding surfaced while writing this dial's own docstring, not just a narrow
+  footnote:** an independent rng stream only guarantees no *extra* draws and no shifted *stream position* --
+  it does **not** guarantee grammar/lexicon content stays unchanged, and the existing `nasality` measurement
+  cited in the Design principles section above ("byte-identical output for all 78 words") turns out not to
+  generalize the way its own wording suggests. Re-measured directly, both for `phoneme_size_strictness` and
+  retroactively for `nasality` itself, across several seeds: whenever a phonology-only trait actually changes
+  which symbols end up in the drawn inventory, grammar's own inflectional-affix forms and the lexicon's own
+  coined words differ too, because both are built *from* that inventory -- a direct content dependency, not
+  a stream-position artifact, the same shape section 7's `resolve_collisions` finding already has, just via
+  a more pervasive channel (inventory membership itself, touched by nearly every phonology dial, not one
+  orthography-aware collision check). Confirmed the converse too: at a seed where the trait change happens
+  not to move the inventory at all (Hawaiian-sourced generation at seed 7, already sitting at exactly 8
+  consonants at the default), grammar and lexicon `ipa` come out fully byte-identical. `docs/ROADMAP.md`'s
+  own Design principles section now carries this finding as its own bullet, and `phoneme_size_strictness`'s
+  own docstring states the narrower, accurate guarantee rather than repeating the overclaim. Tests for both
+  directions (unchanged-inventory byte-identity, and changed-inventory content divergence) live in
+  `tests/test_phoneme_size_strictness.py`.
+
+  Roadmap section 1's own entry stays open (not marked done) -- levels 2 (tag-bucket share, needs new tag
+  machinery) and 3 (individual-symbol strictness, mostly renaming/splitting the existing per-symbol
+  mechanism `source_language_strictness` still drives) are deliberately out of scope for this pass, each its
+  own follow-up plan.

@@ -49,10 +49,12 @@ def test_generate_returns_a_language_summary_with_words_grammar_and_cost(client)
 def test_lexicon_entries_report_their_own_compound_or_derived_word_formation(client):
     # Seed/trait combo already confirmed (test_word_formation.py) to build "teacher" via a real
     # agent-derivation rule for this exact seed -- a real structured cross-reference, not a guess.
+    # seed=6 -- re-found from seed=1 after the romanization rng split (docs/ROADMAP.md section
+    # 7) shifted downstream draws; kept in sync with test_word_formation.py's own re-find.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "a plain language", "name": "Webformation", "seed": 1, "llm": "fake",
+            "prompt": "a plain language", "name": "Webformation", "seed": 6, "llm": "fake",
             "vocabulary_size": 496, "trait_overrides": {"compound_likelihood": 1.0},
         },
     ).json()
@@ -324,7 +326,7 @@ def test_options_endpoint_lists_the_graded_trait_fields(client):
     assert "tone_sandhi" in opts["graded_trait_fields"]
     assert "altitude" in opts["graded_trait_fields"]
     assert "source_language_strictness" not in opts["graded_trait_fields"]
-    assert len(opts["graded_trait_fields"]) == 23
+    assert len(opts["graded_trait_fields"]) == 24
 
 
 def test_options_endpoint_serves_the_grammar_trait_glossary(client):
@@ -461,11 +463,13 @@ def test_lexicon_entries_report_their_own_real_spoken_sandhi_form(client):
     # rng stream's own draw sequence, which shifted which word at this
     # strict-Zulu fixture actually ends up as "dog" and whether Meeussen's
     # Rule fires on it -- same "seed-shift from new content" pattern
-    # documented elsewhere in this project's history.
+    # documented elsewhere in this project's history. Re-found again,
+    # seed=17 -> 40, after the romanization rng split (docs/ROADMAP.md
+    # section 7) shifted downstream draws the same way.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 17, "llm": "fake",
+            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 40, "llm": "fake",
             "source_languages": [{"name": "Zulu", "weight": None}], "strictness": 1.0,
         },
     ).json()

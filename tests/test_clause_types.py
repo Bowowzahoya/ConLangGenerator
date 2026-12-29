@@ -13,11 +13,15 @@ from conlang_generator.translation.translator import (
 )
 from tests._shared_language import cached_language
 
-_SEED = 4  # SVO, nominative-accusative; core vocabulary has mountain/see/river
+_SEED = 30  # SVO, nominative-accusative; core vocabulary has mountain/see/river
 # (Re-found from seed=278 -> 4 after phonology generation moved to its own
 # independent rng stream instead of sharing the single spec-seeded stream
 # with romanization/grammar/lexicon, which shifted seed=278's own
-# word_order away from SVO.)
+# word_order away from SVO. Re-found again, seed=4 -> 30, after the
+# romanization rng split (docs/ROADMAP.md section 7) shifted downstream
+# draws the same way -- same seed test_translator.py's own _NOM_ACC_SEED
+# was re-found to, since both need the identical SVO/nominative-accusative
+# property on a default-traits language.)
 
 
 def _language(seed: int = _SEED):

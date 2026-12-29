@@ -39,7 +39,7 @@ from conlang_generator.core.lexicon import PartOfSpeech
 from conlang_generator.core.phonology import PhonemeInventory, SyllableStructure, VowelBackness
 from conlang_generator.core.romanization import STRESS_MARK, WORD_ACCENT_MARK
 from conlang_generator.core.spec import GenerationSpec
-from conlang_generator.generation import ipa_tokenizer, phonology_gen, word_builder
+from conlang_generator.generation import ipa_tokenizer, phoneme_fit, phonology_gen, word_builder
 from conlang_generator.generation.reference_languages import match_profiles, match_profiles_weighted
 from conlang_generator.generation.trait_bias import biased_probability
 
@@ -160,6 +160,38 @@ def _invent_position_classes(
     return tuple(slots)
 
 
+def _fit_curated_class(word_class: WordClass, inventory: PhonemeInventory) -> WordClass:
+    """Refits a reference profile's own curated ``prefix``/``suffix``/
+    ``suffix_alt`` -- literal phoneme symbols from the *global* pool
+    (e.g. Mongolian's real citation-form suffix ``[e, x]``/``[a, x]``,
+    mongolian.yaml) -- against this run's own actually-generated
+    ``inventory``. A curated symbol isn't guaranteed to have been drawn
+    into this run's inventory at all (phonology selection is its own
+    independent, probabilistic roll -- Mongolian's real /x/ losing out to
+    its voiced counterpart /ɣ/ is a normal, expected outcome, not a
+    phonology bug), so adopting it unchecked attaches a phantom phoneme
+    that's genuinely absent from the language's own declared sound
+    inventory: not describable in the pronunciation guide, inconsistent
+    with the rest of the lexicon, and detectable directly from a saved
+    word -- real caught case: "climb"/"buy" both ending in a literal "x"
+    whose IPA exactly matched its own spelling, in a language with no /x/
+    consonant at all. ``phoneme_fit.nearest_symbol`` -- the same
+    feature-distance nearest-match ``fit_ipa``/``sound_correspondence``
+    already use elsewhere for this -- maps each symbol to itself when
+    it's already present, so this is a no-op for every ordinarily-fine
+    curated class."""
+    def _fit(symbols: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(phoneme_fit.nearest_symbol(s, inventory) for s in symbols)
+
+    return word_class.model_copy(
+        update={
+            "prefix": _fit(word_class.prefix),
+            "suffix": _fit(word_class.suffix),
+            "suffix_alt": _fit(word_class.suffix_alt),
+        }
+    )
+
+
 def generate_word_classes(
     rng: random.Random,
     spec: GenerationSpec,
@@ -206,7 +238,7 @@ def generate_word_classes(
                 if strictness > 0.0:
                     adoption_rate = biased_probability(adoption_rate, strictness * weight)
                 if rng.random() < adoption_rate:
-                    adopted.extend(curated_classes)
+                    adopted.extend(_fit_curated_class(c, inventory) for c in curated_classes)
             classes.extend(adopted)
             if len(adopted) > 1:
                 any_multi_class = True

@@ -15,6 +15,7 @@ from conlang_generator.core.romanization import (
 )
 from conlang_generator.core.language import Language
 from conlang_generator.core.lexicon import PartOfSpeech
+from conlang_generator.core.phonology import PhonotacticsForce
 from conlang_generator.core.script import SCRIPT_TRAIT_RANGE, ScriptGridForce, ScriptTraits, ScriptTraitsForce
 from conlang_generator.core.spec import GenerationSpec, SeedExample, SeedForm
 from conlang_generator.core.traits import GRADED_TRAIT_FIELDS, PHONOLOGY_ONLY_TRAIT_FIELDS
@@ -24,6 +25,7 @@ from conlang_generator.generation.generator import (
     regenerate_orthography,
     regenerate_phonology,
     regenerate_phonology_adapt_words,
+    regenerate_romanization,
     regenerate_script,
 )
 from conlang_generator.generation.lexicon_gen import ALL_MEANINGS
@@ -186,6 +188,34 @@ def _parse_trait_overrides(
     return overrides
 
 
+def _parse_coda_frequency_overrides(raw_entries: list[str]) -> tuple[tuple[str, float], ...]:
+    """Parses repeatable ``--force-coda-frequency SYMBOL=MULTIPLIER``
+    entries for ``PhonotacticsForce.coda_frequency_multiplier``. Unlike
+    ``_parse_trait_overrides``, ``SYMBOL`` is any literal IPA string, not
+    checked against a fixed allowlist (there's no closed set of possible
+    phoneme symbols worth enumerating here) -- only the multiplier's own
+    numeric shape is validated. A later entry for the same symbol
+    overrides an earlier one, same permissive rule as every other
+    repeatable NAME=VALUE flag."""
+    overrides: dict[str, float] = {}
+    for entry in raw_entries:
+        symbol, sep, raw_value = entry.partition("=")
+        symbol = symbol.strip()
+        if not sep or not symbol:
+            typer.echo(f"error: --force-coda-frequency must be 'SYMBOL=MULTIPLIER', got {entry!r}", err=True)
+            raise typer.Exit(code=1)
+        try:
+            value = float(raw_value)
+        except ValueError:
+            typer.echo(f"error: --force-coda-frequency multiplier must be a number, got {entry!r}", err=True)
+            raise typer.Exit(code=1) from None
+        if value < 0.0:
+            typer.echo(f"error: --force-coda-frequency multiplier must be >= 0, got {entry!r}", err=True)
+            raise typer.Exit(code=1)
+        overrides[symbol] = value
+    return tuple(overrides.items())
+
+
 def _parse_pos(text: str) -> PartOfSpeech:
     try:
         return PartOfSpeech(text.lower())
@@ -278,7 +308,22 @@ def generate(
     ),
     strictness: float = typer.Option(
         None, "--strictness",
-        help="How closely to hew to --source-language's own phonology/orthography/grammar (0.0-1.0): 0 is today's soft, non-exclusive influence; 1.0 hard-restricts to (the union of) their own declared values. Only meaningful with --source-language (explicit or prompt-inferred); overrides the prompt-inferred value when given.",
+        help="How closely to hew to --source-language's own phonology/orthography/grammar (0.0-1.0): 0 is today's soft, non-exclusive influence; 1.0 hard-restricts to (the union of) their own declared values. Only meaningful with --source-language (explicit or prompt-inferred); overrides the prompt-inferred value when given. See --romanization-strictness for the separate spelling-only dial.",
+    ),
+    romanization_strictness: float = typer.Option(
+        None, "--romanization-strictness",
+        help="A separate --strictness-shaped dial (0.0-1.0) for spelling only: how often a symbol adopts a matched "
+        "--source-language's own curated romanization convention outright, instead of a structurally-generated or "
+        "generic fallback rule. Independent of --strictness, which only governs phonology/grammar. Only meaningful "
+        "with --source-language.",
+    ),
+    phoneme_size_strictness: float = typer.Option(
+        None, "--phoneme-size-strictness",
+        help="A separate --strictness-shaped dial (0.0-1.0) for the consonant/vowel inventory's own size only: how "
+        "closely the generated inventory's phoneme *count* (not which ones) matches --source-language's own real "
+        "size. 0 (default) leaves size to today's existing trait-driven draw; 1.0 pulls it to match the (weighted) "
+        "source's own size exactly. Independent of --strictness, which governs which sounds are allowed, not how "
+        "many. Only meaningful with --source-language.",
     ),
     trait: list[str] = typer.Option(
         [], "--trait",
@@ -325,6 +370,20 @@ def generate(
         "--example, and a form whose cell doesn't match the row's own pos is dropped rather than erroring). "
         "Combined with any --example flags, which are applied after the file's rows.",
     ),
+    force_onset_exclude: list[str] = typer.Option(
+        [], "--force-onset-exclude",
+        help="Force a literal IPA symbol out of onset position entirely, guaranteed regardless of the normal "
+        "reference-profile-driven roll (repeatable). For a symbol with no real-language precedent for where "
+        "it belongs in a syllable -- e.g. a uvular stop you want to read as coda-only -- see also "
+        "--force-coda-frequency.",
+    ),
+    force_coda_frequency: list[str] = typer.Option(
+        [], "--force-coda-frequency",
+        help="Force a literal IPA symbol's own in-word sampling weight for coda position: 'SYMBOL=MULTIPLIER' "
+        "(repeatable), e.g. --force-coda-frequency 'q=4.0' to make an already-legal coda consonant show up "
+        "noticeably more often than its own base prevalence would otherwise give it. 1.0 is a no-op; "
+        "overrides any normally-resolved multiplier for the same symbol.",
+    ),
     evolve_from: str = typer.Option(
         None, "--evolve-from", help="Evolve an existing saved language via sound change instead of generating fresh (requires --years)."
     ),
@@ -336,10 +395,11 @@ def generate(
     tweak_from: str = typer.Option(
         None, "--tweak-from",
         help="Re-roll an existing saved language's own phonology from an edited --trait (requires "
-        "--words), its Roman Orthography from an edited --orthography-style/etc., or its invented "
-        "script from an edited --script-trait -- exactly one axis per call (orthography wins if set, "
-        "then script, then phonology); --prompt/--source-language/--seed/etc. are all ignored in this "
-        "mode. --trait's NAME is one of: " + ", ".join(PHONOLOGY_ONLY_TRAIT_FIELDS) + ".",
+        "--words), its Roman Orthography from an edited --orthography-style/etc., its spelling-mapping "
+        "strictness from an edited --romanization-strictness, or its invented script from an edited "
+        "--script-trait -- exactly one axis per call (orthography wins if set, then script, then "
+        "romanization-strictness, then phonology); --prompt/--source-language/--seed/etc. are all "
+        "ignored in this mode. --trait's NAME is one of: " + ", ".join(PHONOLOGY_ONLY_TRAIT_FIELDS) + ".",
     ),
     words: str = typer.Option(
         None, "--words",
@@ -385,6 +445,20 @@ def generate(
         help="How much of the vocabulary follows the --source-language's ACTUAL words (0.0-1.0, separate from --strictness, "
         "which only governs the allowed sounds): higher means more words are real-based AND closer to the real word; "
         "1.0 makes every word an exact copy. Overrides the prompt-inferred value.",
+    ),
+    syllable_splice_rate: float = typer.Option(
+        None, "--syllable-splice-rate",
+        help="A third --source-language dial (0.0-1.0), alongside --strictness (sounds) and --word-strictness (whole "
+        "words): the per-word chance of coining a word by splicing together syllables lifted from different real "
+        "--source-language words, instead of generating fresh. The result has no real-world counterpart, unlike "
+        "--word-strictness's whole-word borrowing. See --syllable-splice-deviation-rate.",
+    ),
+    syllable_splice_deviation_rate: float = typer.Option(
+        None, "--syllable-splice-deviation-rate",
+        help="With --syllable-splice-rate > 0: what fraction (0.0-1.0) of spliced syllables get a replacement -- "
+        "one roll per syllable, and on success exactly one of its onset, nucleus, or coda (picked at random) is "
+        "swapped for a different, tier-weighted-common symbol in that position, instead of keeping the donor "
+        "syllable's own literal sound.",
     ),
     foreign_names: str = typer.Option(
         None, "--foreign-names",
@@ -433,6 +507,15 @@ def generate(
     if word_strictness is not None and not 0.0 <= word_strictness <= 1.0:
         typer.echo(f"error: --word-strictness must be between 0.0 and 1.0, got {word_strictness!r}", err=True)
         raise typer.Exit(code=1)
+    if syllable_splice_rate is not None and not 0.0 <= syllable_splice_rate <= 1.0:
+        typer.echo(f"error: --syllable-splice-rate must be between 0.0 and 1.0, got {syllable_splice_rate!r}", err=True)
+        raise typer.Exit(code=1)
+    if syllable_splice_deviation_rate is not None and not 0.0 <= syllable_splice_deviation_rate <= 1.0:
+        typer.echo(
+            f"error: --syllable-splice-deviation-rate must be between 0.0 and 1.0, got "
+            f"{syllable_splice_deviation_rate!r}", err=True,
+        )
+        raise typer.Exit(code=1)
     if foreign_names is not None and foreign_names not in ("keep", "adapt"):
         typer.echo(f"error: --foreign-names must be 'keep' or 'adapt', got {foreign_names!r}", err=True)
         raise typer.Exit(code=1)
@@ -451,6 +534,9 @@ def generate(
         raise typer.Exit(code=1)
     if strictness is not None and not 0.0 <= strictness <= 1.0:
         typer.echo(f"error: --strictness must be between 0.0 and 1.0, got {strictness!r}", err=True)
+        raise typer.Exit(code=1)
+    if romanization_strictness is not None and not 0.0 <= romanization_strictness <= 1.0:
+        typer.echo(f"error: --romanization-strictness must be between 0.0 and 1.0, got {romanization_strictness!r}", err=True)
         raise typer.Exit(code=1)
     trait_overrides = _parse_trait_overrides(trait)
     forced_orthography = OrthographyForce(
@@ -476,6 +562,22 @@ def generate(
             if script_diacritic_grid is not None else None
         ),
     )
+    # Same reasoning as script_trait_overrides above: parsed here, not
+    # down with the rest of the fresh-generation path, so --tweak-from's
+    # own --words regenerate/adapt branch can pass it into
+    # regenerate_phonology/regenerate_phonology_adapt_words too. `None`
+    # (not an empty, no-op PhonotacticsForce) when neither flag was
+    # given at all, so --tweak-from leaves the base language's own
+    # existing forced_phonotactics completely untouched rather than
+    # overwriting a previously-forced value back to empty.
+    forced_phonotactics = (
+        PhonotacticsForce(
+            exclude_onset=tuple(dict.fromkeys(force_onset_exclude)),
+            coda_frequency_multiplier=_parse_coda_frequency_overrides(force_coda_frequency),
+        )
+        if force_onset_exclude or force_coda_frequency
+        else None
+    )
 
     if tweak_from is not None:
         # No prompt classification, no --seed, no --source-language --
@@ -492,6 +594,7 @@ def generate(
         client = _client(llm)
         tweaking_orthography = forced_orthography != OrthographyForce()
         tweaking_script = forced_script_traits != ScriptTraitsForce()
+        tweaking_romanization_strictness = romanization_strictness is not None
         if tweaking_orthography:
             # A Roman-Orthography tweak (item 9, docs/DEFERRED.md) is a
             # separate axis from a phonology-trait tweak -- see
@@ -525,16 +628,25 @@ def generate(
                 typer.echo(f"  /{old_glyph.ipa}/: {describe_glyph(old_glyph)} -> {describe_glyph(new_glyph)}")
             typer.echo(f"Saved to {LANGUAGES_DIR / language.slug}")
             return
+        elif tweaking_romanization_strictness:
+            # A fourth, separate axis (roadmap section 7, docs/ROADMAP.md) --
+            # same silent precedence as orthography/script above (checked
+            # first, win outright): --words/--trait are ignored here, the
+            # same "irrelevant flag in this mode" precedent every other
+            # branch already sets.
+            language = regenerate_romanization(name, base, romanization_strictness, client)
+            repository.save(language)
+            typer.echo(f"Tweaked '{tweak_from}' -> '{language.name}' ({language.slug}), romanization only.")
         else:
             if words is None:
-                typer.echo("error: --tweak-from requires --words {regenerate,adapt} (unless tweaking orthography/script)", err=True)
+                typer.echo("error: --tweak-from requires --words {regenerate,adapt} (unless tweaking orthography/script/romanization-strictness)", err=True)
                 raise typer.Exit(code=1)
             if words not in ("regenerate", "adapt"):
                 typer.echo(f"error: --words must be 'regenerate' or 'adapt', got {words!r}", err=True)
                 raise typer.Exit(code=1)
             regenerate = regenerate_phonology if words == "regenerate" else regenerate_phonology_adapt_words
             try:
-                language = regenerate(name, base, trait_overrides, client)
+                language = regenerate(name, base, trait_overrides, client, forced_phonotactics)
             except ValueError as exc:
                 typer.echo(f"error: {exc}", err=True)
                 raise typer.Exit(code=1) from exc
@@ -545,7 +657,7 @@ def generate(
             f"consonants: {len(base.phonology.consonants)} -> {len(language.phonology.consonants)}, "
             f"vowels: {len(base.phonology.vowels)} -> {len(language.phonology.vowels)}"
         )
-        if trait_overrides and not tweaking_orthography:
+        if trait_overrides and not tweaking_orthography and not tweaking_romanization_strictness:
             typer.echo(f"Tweaked traits: {', '.join(f'{k}={v:+.2f}' for k, v in trait_overrides.items())}")
         for old_entry, new_entry in list(zip(base.lexicon.entries, language.lexicon.entries))[:6]:
             arrow = "=" if old_entry.romanization == new_entry.romanization else "->"
@@ -561,8 +673,16 @@ def generate(
         traits = traits.model_copy(update={"source_languages": merged_names, "source_language_weights": merged_weights})
     if strictness is not None:
         traits = traits.model_copy(update={"source_language_strictness": strictness})
+    if romanization_strictness is not None:
+        traits = traits.model_copy(update={"romanization_mapping_strictness": romanization_strictness})
+    if phoneme_size_strictness is not None:
+        traits = traits.model_copy(update={"phoneme_size_strictness": phoneme_size_strictness})
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
+    if syllable_splice_rate is not None:
+        traits = traits.model_copy(update={"syllable_splice_rate": syllable_splice_rate})
+    if syllable_splice_deviation_rate is not None:
+        traits = traits.model_copy(update={"syllable_splice_deviation_rate": syllable_splice_deviation_rate})
     # Grading reference languages on worldbuilding traits: nudges the
     # classifier's own trait reading toward whatever matched source
     # language(s) have curated as their own typical reading -- reuses
@@ -633,6 +753,7 @@ def generate(
         forced_orthography=forced_orthography,
         forced_script_traits=forced_script_traits,
         forced_script_grid=forced_script_grid,
+        forced_phonotactics=forced_phonotactics if forced_phonotactics is not None else PhonotacticsForce(),
         seed_examples=seed_examples,
         allow_all_caps=allow_all_caps,
         word_selection=word_selection,

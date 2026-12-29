@@ -74,6 +74,9 @@ def coin_word(
                 model=language.spec.word_selection_model,
                 word_length_preference=language.spec.traits.word_length_preference,
                 vowel_reduction_affinity=language.spec.traits.vowel_reduction_affinity,
+                source_language_weights=language.spec.traits.source_language_weights,
+                syllable_splice_rate=language.spec.traits.syllable_splice_rate,
+                syllable_splice_deviation_rate=language.spec.traits.syllable_splice_deviation_rate,
             )
         if language.lexicon.by_form(entry.romanization) is None:
             return entry

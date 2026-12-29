@@ -2,7 +2,8 @@
 
 Work identified during development that is **not done yet**. Finished items
 have been removed (see `architecture/OVERVIEW.md` for history); things
-consciously not implemented live in `LIMITATIONS.md`.
+consciously not implemented live in `LIMITATIONS.md`; larger forward-looking
+design proposals not yet scoped as tracked work live in `docs/ROADMAP.md`.
 
 Rough effort tags: **S** = an hour or two, **M** = a session, **L** = a
 multi-session feature.
@@ -1644,6 +1645,25 @@ order -- each is independently schedulable, and later items depend on earlier on
   `/x/ -> /h/` (shifted), style arrows instead of (or alongside) the current separate added/removed
   chip lists. Not attempted here -- needs a new backend field (a per-symbol correspondence list) and a
   frontend rendering pass, a moderate but well-scoped addition building directly on existing machinery.
+- **13. Extend tweaking to romanization-mapping strictness -- done (`docs/ROADMAP.md` section 7).** New
+  `generator.regenerate_romanization(name, language, new_strictness, llm_client)`, a fourth separate axis
+  alongside orthography/script -- `generate --tweak-from <name> --romanization-strictness VALUE`. Closed
+  the asymmetry item 9's own entry above flagged (romanization used to share the single `rng` stream
+  grammar/lexicon coining draw from): fresh generation's own romanization call now draws from its own
+  independent `":romanization"` stream, confirmed directly via instrumentation (the shared stream's own
+  draw sequence is byte-identical regardless of this new field).
+
+  Live-testing this on the real `moorian-base` surfaced two further issues, both fixed on direct request
+  (see `architecture/OVERVIEW.md`'s own follow-up entry for the full account): a separate, pre-existing
+  spelling-collision-avoidance mechanism (`resolve_collisions`/`roll_derivation`/`roll_paradigms`, which
+  read the *current* romanization scheme and re-roll an affix on a spelling collision) could still ripple a
+  romanization-only dial change into grammar -- fixed by rewriting `regenerate_romanization` to re-derive
+  just the romanization scheme and respell the existing lexicon directly (`regenerate_orthography`'s own
+  shape), rather than replaying the whole `generate_language` pipeline, so grammar is never touched at all
+  for this axis; and `moorian-base`'s own saved `history` field turned out to have never recorded the
+  regenerations/grafts it had actually undergone -- fixed by hand for `moorian-base` itself, and closed off
+  prospectively by having every `regenerate_*` function append its own one-line provenance entry to
+  `history` going forward.
 
 ## 13. Trait realism
 
@@ -1819,3 +1839,99 @@ and scope -- all three now done (passes 49-50).
   already future-proofed for exactly this in §5's abugida note, still always empty today); vertical
   (top-to-bottom) cross-letter joining (`connectivity`'s new baseline-pinning effect is horizontal-only,
   `LTR`/`RTL`).
+
+## 15. A real-world worldbuilding use case (Moorian conlangs) surfaced two bugs and two missing knobs
+
+Direct feedback on an actual 513-word generated language ("moorian-base"), not a synthetic test case --
+all four items done (pass 60). See `architecture/OVERVIEW.md`'s own matching entry for the full
+implementation writeup; this chapter just tracks it against `docs/DEFERRED.md`'s own item-tracking
+convention.
+
+- **Phantom-phoneme bug -- done.** A curated reference-profile `WordClass` suffix/prefix could contain a
+  literal IPA symbol never actually drawn into the run's own `PhonemeInventory` (confirmed: Mongolian's
+  real `/x/` citation-form suffix, this run drew `/ɣ/` instead). Fixed generically via new
+  `phoneme_fit.nearest_symbol` + `word_class_gen._fit_curated_class`, refitting every curated symbol
+  against the run's own inventory before adoption.
+- **Capitalization bug -- done.** Traced to the seed-word authoring source itself (13 seed words, not
+  just the one reported), fixed at the source rather than patched downstream.
+- **"q only as coda, more often" / "less consonant doubling, more vowel doubling" -- done.** No existing
+  lever could express either (no real source language has `/q/` at all to curate its position from; the
+  existing length-affinity traits only ever gated phoneme *inclusion*, never in-word *frequency*). New
+  `PhonotacticsForce` (`exclude_onset`/`coda_frequency_multiplier`, CLI: `--force-onset-exclude`/
+  `--force-coda-frequency`, also threaded through `--tweak-from --words regenerate`/`adapt`); new
+  `consonant_length_affinity` trait (vowel_length_affinity's consonant-side mirror); both length-affinity
+  traits now also rescale the kept phoneme's own `prevalence`, not just its inclusion odds. A real
+  cluster-whitelist exclusion gap (caught immediately on first real use) fixed alongside the main
+  mechanism: excluding a symbol from onset now also scrubs it from `allowed_onset_clusters`/`_triples`/
+  `_quads`, not just the single-consonant check.
+- **New trait's own completeness gaps, in four separate places -- done.** Adding
+  `consonant_length_affinity` needed a matching entry in `webui/glossary.py`'s `TRAIT_GLOSSARY`, two
+  hardcoded test enumerations, and the frontend's own `TRAIT_SECTION` map (`index.html`) before it
+  showed up correctly everywhere -- a full, non-`--testmon` suite run caught the first three; the
+  frontend one (pure client-side JS) was only caught by live-checking the running web UI.
+- Live-verified end to end: "moorian-base" fully regenerated with the new knobs, its prior Latin-grammar
+  structural graft reapplied on top (byte-identical structural picks from the same seed), and the
+  resulting data concretely checked (zero true geminate consonants remain; `q` in ~5% of the lexicon,
+  always as a legal coda; long vowels pervasive in fresh coinages; seed-word capitalization fixed at the
+  source; no non-seed phantom phonemes); the web UI's own Inspect tab confirmed showing and correctly
+  explaining the new trait.
+
+## 16. Syllable splicing from real source-language vocabulary -- done
+
+The other half of the same worldbuilding request chapter 15 only answered half of: sourcing frequent
+syllables from a real `--source-language` "both as positional sound-prevalence statistics AND literal
+syllable splicing." The statistics half (`{onset,nucleus,coda}_frequency_tiers`, biasing this run's own
+in-word sampling frequencies) turned out to already exist from an earlier pass; literal splicing -- a
+coined word built from syllable-sized fragments physically lifted from different real donor words,
+recombined into a word with no real-world counterpart -- did not, until now.
+
+- **New `generation/syllable_splice.py` -- done.** Donor syllables extracted from every curated real
+  language's own vocabulary (reusing `real_stress`'s own proven real-word syllabification, not a new
+  one); which donor gets picked weights by `source_language_weights` and then by how "common" its own
+  symbols are tiered in that language (reusing the same `FREQUENCY_TIER_WEIGHTS` scale the statistics
+  half already uses, now promoted to a shared public constant); a per-syllable deviation chance (one roll
+  per syllable, not three independent ones -- see below) can swap one of a spliced syllable's own
+  onset/nucleus/coda for a fresh tier-weighted draw instead of the donor's literal sound; every symbol is
+  then fit to the run's own actual inventory and repaired for structural legality, falling back to an
+  ordinary freshly-built syllable only when donor material truly doesn't fit (rare).
+- **Deviation is one roll per syllable, not three independent ones -- corrected after initial
+  implementation.** The first cut rolled onset/nucleus/coda independently, which compounds to a higher
+  "any replacement" rate than the raw `syllable_splice_deviation_rate` parameter suggests
+  (`1 - (1-rate)**3`, e.g. ~66% at `rate=0.3`, not 30%). Corrected so `_deviate` rolls once per syllable
+  and, on success, replaces exactly one of the three slots (chosen uniformly) -- matching the original
+  request's own phrasing ("a chance of deviating... by changing an onset, nucleus *or* coda") and making
+  `syllable_splice_deviation_rate` directly equal to "the measured fraction of spliced syllables with a
+  replacement." Verified via a dedicated statistical test (`_deviate` at rate 0.3 over 4000 trials with
+  `_tiered_draw` stubbed to a guaranteed-different symbol, to avoid the confound of a real tiered draw
+  coincidentally redrawing the donor's own original symbol) landing within 0.25-0.35.
+- **Spliced entries now tagged in `LexicalEntry.notes` -- done**, e.g. `"spliced word: Korean,
+  Mongolian"` (every distinct donor language actually drawn from, in first-encountered order) -- the same
+  convention `real_words.py` already uses for a whole-word borrowing (`"real word: X"`). Lets a generated
+  lexicon's own spliced words be found/counted directly instead of only inferred, and is how the
+  live-verification numbers below were actually measured.
+- **`word_builder.build_word` gained `prebuilt_syllables` -- done**, an optional parameter (default
+  `None`, every pre-existing call site unaffected) letting a caller supply its own syllable sequence while
+  still getting this language's own stress/tone/word-accent/vowel-reduction treatment on top -- a spliced
+  word is still phonologically "this language's own," just with borrowed segmental material.
+- **Two new dedicated `TraitProfile` dials, not graded worldbuilding traits -- done.**
+  `syllable_splice_rate`/`syllable_splice_deviation_rate` (0.0-1.0, default 0.0, a true no-op by
+  default), CLI: `--syllable-splice-rate`/`--syllable-splice-deviation-rate`. Deliberately not added to
+  `GRADED_TRAIT_FIELDS` (same "dedicated dial" precedent `source_word_strictness`/
+  `source_language_strictness` already set) and deliberately CLI-only for now, not wired into the web UI
+  (same precedent the prior pass's `--force-onset-exclude`/`--force-coda-frequency` already set).
+- Live-verified via the CLI with `--source-language Korean:0.5 --source-language Mongolian:0.5
+  --syllable-splice-rate 0.6 --syllable-splice-deviation-rate 0.3`: a full lexicon of plausible spliced
+  words, no crash, no phantom phonemes; the throwaway smoke-test language was deleted afterward.
+- **Multi-language mixing and the requested rate, verified on the real `moorian-base` language.**
+  Regenerated `moorian-base` (same full original parameter set, same seed, same seed-words CSV, same
+  Latin-grammar graft reapplied afterward) with `--syllable-splice-rate 0.8
+  --syllable-splice-deviation-rate 0.3` added. Measured directly from the saved lexicon's own `notes`
+  tags: of the 490 entries actually eligible for splicing (513 total minus 23 literal seed words, which
+  bypass coinage by design), 363 (74.1%) were spliced -- close to the requested 0.8, within the same
+  statistical band (0.65-0.95) a dedicated multi-word test already validates the mechanism against, for
+  one ~500-word run of inherently random per-gloss rolls. Of the spliced entries, 38 drew from *both*
+  Korean and Mongolian in the same word (different syllables, different donor languages) -- e.g. a
+  5-syllable word mixing Korean and Mongolian donor syllables -- directly confirming multi-source-language
+  splicing on real data, not just the unit test
+  (`test_build_spliced_word_can_draw_from_more_than_one_source_language`).
+- See `architecture/OVERVIEW.md`'s own matching entry for the full implementation writeup.

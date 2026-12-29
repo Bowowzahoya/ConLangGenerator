@@ -66,6 +66,7 @@ from conlang_generator.core.phonology import (
 from conlang_generator.core.spec import GenerationSpec, SeedExample
 from conlang_generator.generation import ipa_tokenizer, sonority, word_accent_gen
 from conlang_generator.generation.reference_languages import (
+    FREQUENCY_TIER_WEIGHTS,
     ReferenceLanguageProfile,
     match_profiles,
     match_profiles_weighted,
@@ -1132,6 +1133,70 @@ def _ensure_floor(
     return selected
 
 
+def _weighted_source_size(weighted_profiles: WeightedProfiles, field: str) -> float:
+    """The weighted-average real inventory size (``field`` is ``"consonants"``
+    or ``"vowels"``) across every matched reference profile, by combined
+    weight -- the target ``_apply_phoneme_size_strictness`` pulls toward.
+    ``0.0`` with no matched profile (the caller's own no-op guard already
+    checks ``weighted_profiles`` truthiness, but this stays safe either way)."""
+    total_weight = sum(weight for _, weight in weighted_profiles)
+    if total_weight <= 0.0:
+        return 0.0
+    return sum(len(getattr(profile, field)) * weight for profile, weight in weighted_profiles) / total_weight
+
+
+def _apply_phoneme_size_strictness(
+    selected: list,
+    pool: tuple,
+    source_size: float,
+    strictness: float,
+    minimum: int,
+    reference_symbols: frozenset[str],
+    must_include: frozenset[str],
+) -> list:
+    """Roadmap section 1, level 1 (``TraitProfile.phoneme_size_strictness``):
+    pulls the *size* of ``selected`` toward ``source_size`` -- the matched
+    source('s own weighted-average real inventory size -- rather than
+    leaving it to whatever the rest of this run's own probabilistic draws
+    happened to produce. A no-op at the default ``strictness<=0`` or with no
+    matched profile (``source_size<=0``), same guarantee as every other axis
+    in this module, and deterministic -- exactly ``round(source_size)`` --
+    only at ``strictness>=1.0``; in between, the realized size is still
+    ``len(selected)`` (this run's own random organic draw) pulled only a
+    *fraction* of the way toward ``source_size``, so the dial's own effect
+    still varies run to run, the same "certainty only at 1.0" spirit
+    ``trait_bias.biased_probability`` already has elsewhere. Padding prefers
+    the reference palette (the same ranking ``_ensure_floor`` above uses);
+    trimming removes the weakest, least-reference-backed members first.
+    Never drops below ``minimum`` or removes a ``must_include`` member.
+    Takes no ``rng`` at all -- a pure deterministic pad/trim, so this dial
+    never consumes an extra draw from (and so never shifts the position of)
+    whichever stream ``selected`` was itself drawn from."""
+    if source_size <= 0.0 or strictness <= 0.0:
+        return selected
+    target = (
+        round(source_size)
+        if strictness >= 1.0
+        else round(len(selected) + strictness * (source_size - len(selected)))
+    )
+    target = max(target, minimum)
+    if len(selected) < target:
+        present = {p.ipa for p in selected}
+        candidates = [p for p in pool if p.ipa not in present]
+        candidates.sort(key=lambda p: (p.ipa not in reference_symbols, -p.prevalence))
+        for candidate in candidates:
+            if len(selected) >= target:
+                break
+            selected.append(candidate)
+    elif len(selected) > target:
+        removable = [p for p in selected if p.ipa not in must_include]
+        removable.sort(key=lambda p: (p.ipa in reference_symbols, p.prevalence))
+        excess = max(0, min(len(selected) - target, len(selected) - minimum))
+        to_remove = {p.ipa for p in removable[:excess]}
+        selected = [p for p in selected if p.ipa not in to_remove]
+    return selected
+
+
 def _force_include(selected: list, pool: tuple, must_include: frozenset[str]) -> list:
     """Milestone 5: a seed example's phonemes are a hard floor on the
     generated inventory, unconditionally -- not just biased upward like
@@ -1203,11 +1268,21 @@ def _select_consonants(
     if rng.random() < pharyngealized_probability:
         consonants.extend(_strict_group_members(rng, _PHARYNGEALIZED_GROUP, reference_weights, strictness))
 
+    geminate_probability = biased_probability(_GEMINATE_GROUP_BASE_RATE, traits.consonant_length_affinity)
     geminate_probability = _group_reference_bias(
-        _GEMINATE_GROUP_BASE_RATE, tuple(c.ipa for c in _GEMINATE_GROUP), weighted_profiles, strictness
+        geminate_probability, tuple(c.ipa for c in _GEMINATE_GROUP), weighted_profiles, strictness
     )
     if rng.random() < geminate_probability:
-        consonants.extend(_strict_group_members(rng, _GEMINATE_GROUP, reference_weights, strictness))
+        # The geminate's own stored `prevalence` becomes this already-
+        # computed rate too (not just the global-pool default every other
+        # drawn member keeps) -- see `consonant_length_affinity`'s own
+        # docstring for why: otherwise a kept geminate shows up exactly as
+        # often during syllable-building regardless of how strongly this
+        # trait (or the reference bias) pushed for or against it.
+        consonants.extend(
+            member.model_copy(update={"prevalence": geminate_probability})
+            for member in _strict_group_members(rng, _GEMINATE_GROUP, reference_weights, strictness)
+        )
 
     palatalized_probability = _group_reference_bias(
         _PALATALIZED_GROUP_BASE_RATE, tuple(c.ipa for c in _PALATALIZED_GROUP), weighted_profiles, strictness
@@ -1282,7 +1357,16 @@ def _select_consonants(
         c.ipa for c in _REFERENCE_ONLY_CONSONANTS if reference_weights.get(c.ipa, 0.0) * strictness >= 0.5
     )
     consonants = _force_include(consonants, ALL_CONSONANTS, must_include | reference_only)
-    return _ensure_floor(rng, consonants, _DRAWN_CONSONANTS, _MIN_CONSONANTS, frozenset(reference_weights), strictness)
+    consonants = _ensure_floor(rng, consonants, _DRAWN_CONSONANTS, _MIN_CONSONANTS, frozenset(reference_weights), strictness)
+    return _apply_phoneme_size_strictness(
+        consonants,
+        _DRAWN_CONSONANTS,
+        _weighted_source_size(weighted_profiles, "consonants"),
+        traits.phoneme_size_strictness,
+        _MIN_CONSONANTS,
+        frozenset(reference_weights),
+        must_include | reference_only,
+    )
 
 
 def _select_vowels(
@@ -1293,6 +1377,8 @@ def _select_vowels(
     vowel_richness: float = 0.0,
     nasality: float = 0.0,
     vowel_length_affinity: float = 0.0,
+    weighted_profiles: WeightedProfiles = (),
+    phoneme_size_strictness: float = 0.0,
 ) -> list[Vowel]:
     vowels = list(_strict_group_members(rng, _VOWEL_ANCHORS, reference_weights, strictness))
     # vowel_richness is the broad "how large is the optional tier" dial,
@@ -1311,12 +1397,30 @@ def _select_vowels(
             rate = biased_probability(rate, vowel_length_affinity)
         rate = _reference_biased_rate(rate, extra.ipa, reference_weights, strictness)
         if rng.random() < rate:
-            vowels.append(extra)
+            # For a long vowel specifically, this already-computed rate
+            # also becomes its own stored `prevalence` -- see
+            # `vowel_length_affinity`'s own docstring for why: otherwise
+            # a kept long vowel shows up exactly as often during
+            # syllable-building regardless of how strongly this trait
+            # (or the reference bias) pushed for or against it. Every
+            # other extra (nasal/rich-only) keeps its global-pool
+            # default unchanged, since only length is this dial's own
+            # concern.
+            vowels.append(extra.model_copy(update={"prevalence": rate}) if extra.long else extra)
     reference_only = frozenset(
         v.ipa for v in _REFERENCE_ONLY_VOWELS if reference_weights.get(v.ipa, 0.0) * strictness >= 0.5
     )
     vowels = _force_include(vowels, ALL_VOWELS, must_include | reference_only)
-    return _ensure_floor(rng, vowels, _DRAWN_VOWELS, _MIN_VOWELS, frozenset(reference_weights), strictness)
+    vowels = _ensure_floor(rng, vowels, _DRAWN_VOWELS, _MIN_VOWELS, frozenset(reference_weights), strictness)
+    return _apply_phoneme_size_strictness(
+        vowels,
+        _DRAWN_VOWELS,
+        _weighted_source_size(weighted_profiles, "vowels"),
+        phoneme_size_strictness,
+        _MIN_VOWELS,
+        frozenset(reference_weights),
+        must_include | reference_only,
+    )
 
 
 def _sonorant_or_glottal_symbols(consonants: tuple[Consonant, ...]) -> tuple[str, ...]:
@@ -1491,12 +1595,10 @@ def _resolve_coda_onset_boundary_restriction(
     )
 
 
-_FREQUENCY_TIER_WEIGHTS: dict[str, float] = {
-    "very_common": 2.0, "common": 1.0, "uncommon": 0.5, "rare": 0.15,
-}
-"""Multipliers for ``_resolve_position_multipliers`` -- centered so
-``"common"`` (the tier most symbols in any position actually fall into)
-is exactly ``1.0``, i.e. unchanged from today's uninfluenced behavior."""
+_FREQUENCY_TIER_WEIGHTS = FREQUENCY_TIER_WEIGHTS
+"""Local alias for ``reference_languages.FREQUENCY_TIER_WEIGHTS`` (shared
+with ``syllable_splice``, see that constant's own docstring) -- kept so
+every existing reference below this point doesn't need renaming."""
 
 
 def _resolve_position_multipliers(
@@ -1723,6 +1825,7 @@ def generate_phonology(
             rng, reference_weights, strictness, must_include_vowels,
             vowel_richness=traits.vowel_richness, nasality=traits.nasality,
             vowel_length_affinity=traits.vowel_length_affinity,
+            weighted_profiles=weighted_profiles, phoneme_size_strictness=traits.phoneme_size_strictness,
         )
     )
     inventory = PhonemeInventory(consonants=consonants, vowels=vowels)
@@ -1990,6 +2093,32 @@ def generate_phonology(
         if max_coda >= 2:
             coda_triples = _keep([p.attested_coda_triples for p, _ in weighted_profiles], coda_ok)
             coda_quads = _keep([p.attested_coda_quads for p, _ in weighted_profiles], coda_ok)
+
+    # Explicit per-symbol overrides, applied last so they win outright over
+    # whatever the normal reference-profile-driven roll above decided --
+    # see `PhonotacticsForce`'s own docstring for why this exists (a
+    # purely creative positional preference no named source language's
+    # own curated data could ever justify on its own).
+    force = spec.forced_phonotactics
+    if force.exclude_onset:
+        excluded_onset_consonants = tuple(dict.fromkeys(excluded_onset_consonants + force.exclude_onset))
+        excluded = frozenset(force.exclude_onset)
+        # A single-consonant onset is already covered by `excluded_onset_
+        # consonants` itself (checked directly in `is_valid_syllable`) --
+        # but a *cluster* onset is chosen from these separate whitelists,
+        # which `is_valid_syllable` never cross-checks against the
+        # excluded-symbols list at all, so a forced exclusion must also
+        # scrub any cluster/triple/quad that contains the symbol, or
+        # `word_builder` can still hand out e.g. ('q', 'j') as a legal
+        # onset -- a real caught bug, not a hypothetical one.
+        allowed_onset_clusters = tuple(c for c in allowed_onset_clusters if not excluded & set(c))
+        onset_triples = tuple(c for c in onset_triples if not excluded & set(c))
+        onset_quads = tuple(c for c in onset_quads if not excluded & set(c))
+        onset_symbol_multipliers = tuple((s, m) for s, m in onset_symbol_multipliers if s not in excluded)
+    if force.coda_frequency_multiplier:
+        merged_coda_multipliers = dict(coda_symbol_multipliers)
+        merged_coda_multipliers.update(force.coda_frequency_multiplier)
+        coda_symbol_multipliers = tuple(merged_coda_multipliers.items())
 
     syllable_structure = SyllableStructure(
         max_onset=max_onset,

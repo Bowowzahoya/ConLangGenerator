@@ -13,6 +13,7 @@ from conlang_generator.core.phonology import (
     Consonant,
     Manner,
     PhonemeInventory,
+    PhonotacticsForce,
     Place,
     SyllableStructure,
     ToneSystem,
@@ -1939,3 +1940,93 @@ def test_must_include_still_wins_regardless_of_the_new_structural_bias():
     )
     inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
     assert "d" in inventory.consonant_symbols()
+
+
+# --- PhonotacticsForce: explicit, unconditional per-symbol positional
+# overrides, direct user request -- a uvular stop added for its own sound
+# with no real source-language precedent for where it belongs in a
+# syllable, wanted coda-only and noticeably more frequent there than its
+# own base prevalence would otherwise give it. ---
+
+
+def test_forced_phonotactics_exclude_onset_is_merged_into_the_normal_roll():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        seed_examples=(SeedExample(gloss="x", form="q", ipa="q", pos=PartOfSpeech.NOUN),),
+        forced_phonotactics=PhonotacticsForce(exclude_onset=("q",)),
+    )
+    inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(spec.seed), spec)
+    assert "q" in inventory.consonant_symbols()  # the seed example forced it into the inventory
+    assert "q" in structure.excluded_onset_consonants
+    assert not structure.is_valid_syllable(onset=("q",), nucleus="a", coda=())
+    assert structure.is_valid_syllable(onset=(), nucleus="a", coda=("q",))  # still a legal coda
+
+
+def test_forced_phonotactics_exclude_onset_does_not_drop_other_normally_excluded_symbols():
+    # A merge, not a replacement -- whatever the normal roll already
+    # excluded stays excluded alongside the forced addition.
+    plain_structure = _phonology(1)[1]
+    spec = GenerationSpec(prompt="p", seed=1, forced_phonotactics=PhonotacticsForce(exclude_onset=("q",)))
+    inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    for symbol in plain_structure.excluded_onset_consonants:
+        assert symbol in structure.excluded_onset_consonants
+    assert "q" in structure.excluded_onset_consonants
+
+
+def test_forced_phonotactics_exclude_onset_also_scrubs_cluster_onsets():
+    # Real caught bug: a single-consonant onset is already covered by
+    # `excluded_onset_consonants` itself (checked directly in
+    # `is_valid_syllable`), but `allowed_onset_clusters`/`_triples`/
+    # `_quads` are separate whitelists `is_valid_syllable` never cross-
+    # checks against that exclusion list -- `word_builder` could still
+    # hand out a cluster like ('q', 'j') as a legal onset even with "q"
+    # forced out, since generic cluster synthesis (`sonority.thin_
+    # cluster_pairs`) draws from the whole inventory, not just curated
+    # source-language data.
+    hits_with_clusters = 0
+    for seed in range(60):
+        spec = GenerationSpec(
+            prompt="p", seed=seed,
+            traits=TraitProfile(contact_intensity=1.0),  # pushes toward max_onset >= 2 more often
+            seed_examples=(SeedExample(gloss="x", form="q", ipa="q", pos=PartOfSpeech.NOUN),),
+            forced_phonotactics=PhonotacticsForce(exclude_onset=("q",)),
+        )
+        _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
+        if structure.max_onset >= 2 and structure.allowed_onset_clusters:
+            hits_with_clusters += 1
+            for cluster in structure.allowed_onset_clusters:
+                assert "q" not in cluster
+            for triple in structure.allowed_onset_triples:
+                assert "q" not in triple
+            for quad in structure.allowed_onset_quads:
+                assert "q" not in quad
+    assert hits_with_clusters > 0  # otherwise this test never actually exercised the fix
+
+
+def test_forced_phonotactics_coda_frequency_multiplier_overrides_the_normal_roll():
+    spec = GenerationSpec(prompt="p", seed=1, forced_phonotactics=PhonotacticsForce(coda_frequency_multiplier=(("q", 7.5),)))
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert dict(structure.coda_symbol_multipliers)["q"] == 7.5
+
+
+def test_forced_phonotactics_coda_frequency_multiplier_leaves_other_symbols_multipliers_untouched():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(source_languages=("Korean",), source_language_strictness=0.65),
+    )
+    _, plain_structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    forced_spec = spec.model_copy(
+        update={"forced_phonotactics": PhonotacticsForce(coda_frequency_multiplier=(("q", 7.5),))}
+    )
+    _, forced_structure, _, _ = phonology_gen.generate_phonology(random.Random(1), forced_spec)
+    plain_others = {s: m for s, m in plain_structure.coda_symbol_multipliers if s != "q"}
+    forced_others = {s: m for s, m in forced_structure.coda_symbol_multipliers if s != "q"}
+    assert plain_others == forced_others
+    assert dict(forced_structure.coda_symbol_multipliers)["q"] == 7.5
+
+
+def test_forced_phonotactics_defaults_to_a_complete_no_op():
+    plain = _phonology(5)
+    spec = GenerationSpec(prompt="p", seed=5, forced_phonotactics=PhonotacticsForce())
+    forced = phonology_gen.generate_phonology(random.Random(5), spec)
+    assert plain[1] == forced[1]

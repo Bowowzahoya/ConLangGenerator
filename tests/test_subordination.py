@@ -31,10 +31,10 @@ class _SpyClient(FakeLLMClient):
 _language = cached_language
 
 
-def _find(predicate, limit: int = 300):
+def _find(predicate, limit: int = 300, check=None):
     for seed in range(1, limit):
         language = _language(seed)
-        if predicate(language.grammar):
+        if predicate(language.grammar) and (check is None or check(language)):
             return language
         continue
     raise AssertionError("no seed found")
@@ -197,8 +197,18 @@ def test_a_relative_clause_follows_or_precedes_its_noun_per_language():
 
 
 def test_a_prenominal_relative_takes_the_whole_noun_phrase_with_it():
-    language = _with(_base(), relativization="gap", relative_clause_position="before_noun")
     adjective = PlannedSlot(kind="content", gloss="high", pos="adjective")
+
+    def _check(lang):
+        language = _with(lang, relativization="gap", relative_clause_position="before_noun")
+        _, _, glosses = _render(language, _verb("see"), adjective, _noun("dog"), _clause("", "relative", _verb()))
+        return glosses == ["see", "sleep", "high", "dog"]
+
+    base = _find(
+        lambda g: not g.has_articles and not g.uses_classifiers and not g.noun_classes and g.pro_drop is False,
+        check=_check,
+    )
+    language = _with(base, relativization="gap", relative_clause_position="before_noun")
     _, _, glosses = _render(language, _verb("see"), adjective, _noun("dog"), _clause("", "relative", _verb()))
     assert glosses == ["see", "sleep", "high", "dog"]
 

@@ -241,14 +241,16 @@ _FRENCH_VERB_CLASS_SUFFIXES = {("e",), ("i", "ʁ"), ("ʁ",)}  # -er / -ir / -re,
 
 
 def test_french_biased_language_gives_its_verb_entries_a_real_conjugation_class():
-    # seed=1 rolls French's own real word_classes adoption for VERB and
+    # seed=3 rolls French's own real word_classes adoption for VERB and
     # actually assigns (not deviates) nearly every core-vocabulary verb this
     # run -- an empirically-found seed, same "search for a working seed"
     # convention this project already uses elsewhere (test_sound_change.py).
     # (Re-found from seed=2 after phonology generation moved to its own
     # independent rng stream instead of sharing the single spec-seeded
-    # stream with romanization/grammar/lexicon.)
-    spec = GenerationSpec(prompt="test", seed=1, traits=TraitProfile(source_languages=("French",)))
+    # stream with romanization/grammar/lexicon. Re-found again, seed=1 ->
+    # 3, after the romanization rng split, docs/ROADMAP.md section 7,
+    # shifted downstream draws the same way.)
+    spec = GenerationSpec(prompt="test", seed=3, traits=TraitProfile(source_languages=("French",)))
     language = generate_language("Test", spec, FakeLLMClient())
     verbs = [e for e in language.lexicon.entries if e.pos is PartOfSpeech.VERB]
     assert verbs
@@ -263,11 +265,14 @@ _LATIN_NOUN_CLASS_SUFFIXES = {("a",), ("u", "s"), ("u", "m")}  # 1st / 2nd-masc 
 
 
 def test_latin_biased_language_gives_its_noun_entries_a_real_declension():
-    # seed=2 (re-found from seed=1 after the "Missing symbols still"
-    # batch's own new phoneme-pool content shifted downstream rng draws)
+    # seed=1 (originally re-found from seed=1 -> 2 after the "Missing
+    # symbols still" batch's own new phoneme-pool content shifted
+    # downstream rng draws; re-found again, seed=2 -> 1, after the
+    # romanization rng split, docs/ROADMAP.md section 7, shifted
+    # downstream draws the same way)
     # rolls Latin's own real word_classes adoption for NOUN and actually
     # assigns (not deviates) at least one core-vocabulary noun.
-    spec = GenerationSpec(prompt="test", seed=2, traits=TraitProfile(source_languages=("Latin",)))
+    spec = GenerationSpec(prompt="test", seed=1, traits=TraitProfile(source_languages=("Latin",)))
     language = generate_language("Test", spec, FakeLLMClient())
     nouns = [e for e in language.lexicon.entries if e.pos is PartOfSpeech.NOUN]
     assert nouns
@@ -279,9 +284,11 @@ def test_latin_biased_language_gives_its_noun_entries_a_real_declension():
 
 
 def test_swahili_biased_language_gives_its_noun_entries_a_real_class_prefix():
-    # seed=2 rolls Swahili's own real word_classes adoption for NOUN and
+    # seed=4 rolls Swahili's own real word_classes adoption for NOUN and
     # actually assigns (not deviates) at least one core-vocabulary noun.
-    spec = GenerationSpec(prompt="test", seed=2, traits=TraitProfile(source_languages=("Swahili",)))
+    # (Re-found from seed=2 after the romanization rng split,
+    # docs/ROADMAP.md section 7, shifted downstream draws.)
+    spec = GenerationSpec(prompt="test", seed=4, traits=TraitProfile(source_languages=("Swahili",)))
     language = generate_language("Test", spec, FakeLLMClient())
     nouns = [e for e in language.lexicon.entries if e.pos is PartOfSpeech.NOUN]
     assert nouns

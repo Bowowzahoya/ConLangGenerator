@@ -1259,10 +1259,12 @@ def test_a_reformed_symbol_still_changes_a_word_whose_own_sound_never_moved():
     # shared lexicon rng stream's own draw sequence -- and again, seed=7 ->
     # 0, after the word-formation pass's own core-lexicon planning pre-pass
     # made every eligible gloss roll `compound_likelihood` during
-    # generation itself -- same "seed-shift from new content" pattern
-    # documented elsewhere in this project's history.)
+    # generation itself -- and again, seed=0 -> 10, after the romanization
+    # rng split (docs/ROADMAP.md section 7) shifted downstream draws --
+    # same "seed-shift from new content" pattern documented elsewhere in
+    # this project's history.)
     base = _base_language()
-    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=0)
+    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=10)
     touched = [
         (old, new)
         for old, new in zip(base.lexicon.entries, evolved.lexicon.entries)

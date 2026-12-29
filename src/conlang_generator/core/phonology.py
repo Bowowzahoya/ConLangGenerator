@@ -344,6 +344,40 @@ class WordAccentSystem(BaseModel, frozen=True):
     realization: str = ""
 
 
+class PhonotacticsForce(BaseModel, frozen=True):
+    """Explicit, unconditional overrides for a single symbol's own
+    positional behavior -- the same "guaranteed regardless of the prompt
+    or the normal roll" channel ``core.romanization.OrthographyForce``/
+    ``core.script.ScriptTraitsForce`` already give other generation
+    stages (see ``core.spec.GenerationSpec``'s own module docstring for
+    that channel's general shape). All-empty (the default) is a pure
+    no-op -- every normal reference-profile-driven mechanism in
+    ``generation/phonology_gen.py`` (``excluded_onset_consonants``,
+    ``coda_symbol_multipliers``, ...) still decides everything on its
+    own.
+
+    Exists because a symbol's positional tendencies are normally only
+    ever curated as a cross-linguistic *fact* about a real named source
+    language (Dutch's real /x/ being onset-rare but coda-common, for
+    example) -- there's no way to ask for a one-off, purely creative
+    positional preference for a symbol a named source language doesn't
+    even have (direct user request: a uvular stop added for its own
+    sound, with no real Korean/Mongolian precedent for where it should
+    sit in a syllable, wanted coda-only and more frequent there)."""
+
+    exclude_onset: tuple[str, ...] = ()
+    """Symbols forced out of onset position entirely, merged into (not
+    replacing) the normal roll's own ``SyllableStructure.excluded_
+    onset_consonants`` -- stronger than any reference-profile bias,
+    which only ever nudges a probability, never guarantees exclusion."""
+    coda_frequency_multiplier: tuple[tuple[str, float], ...] = ()
+    """Per-symbol in-word sampling-weight override for coda position --
+    merged into ``SyllableStructure.coda_symbol_multipliers``, replacing
+    any existing entry for the same symbol (every other symbol's own
+    normally-resolved multiplier is untouched). See that field's own
+    docstring for what the multiplier itself means."""
+
+
 class SyllableStructure(BaseModel, frozen=True):
     """A coarse phonotactic template: (onset) nucleus (coda).
 

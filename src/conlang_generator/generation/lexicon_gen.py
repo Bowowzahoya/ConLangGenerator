@@ -27,9 +27,9 @@ from conlang_generator.core.phonology import (
     Manner, PhonemeInventory, SyllableStructure, ToneLevel, ToneSystem, WordAccentSystem,
 )
 from conlang_generator.core.romanization import RomanizationScheme, apply_grammatical_spelling
-from conlang_generator.generation import stress_gen, word_accent_gen, word_builder, word_class_gen
+from conlang_generator.generation import stress_gen, syllable_splice, word_accent_gen, word_builder, word_class_gen
 from conlang_generator.generation.extended_meanings import EXTENDED_MEANINGS
-from conlang_generator.generation.reference_languages import ReferenceLanguageProfile, match_profiles
+from conlang_generator.generation.reference_languages import ReferenceLanguageProfile, match_profiles, match_profiles_weighted
 from conlang_generator.generation.trait_bias import biased_probability
 from conlang_generator.llm.base import LLMClient, LLMRequest
 from conlang_generator.llm.pricing import DEFAULT_MODEL
@@ -551,6 +551,9 @@ def build_pending_word(
     word_class_deviation_rate: float | None = None,
     word_length_preference: float = 0.0,
     vowel_reduction_affinity: float = 0.0,
+    source_language_weights: tuple[float, ...] = (),
+    syllable_splice_rate: float = 0.0,
+    syllable_splice_deviation_rate: float = 0.0,
 ) -> PendingWord | LexicalEntry:
     """Build candidate forms deterministically -- everything ``propose_word``
     does short of the final pick. Returns a finished ``LexicalEntry``
@@ -598,6 +601,19 @@ def build_pending_word(
     only ever applies to ``reduce_unstressed_vowels`` below when no
     matched source language already settles it -- a real curated
     ``stress_driven_vowel_reduction`` always wins outright.
+
+    ``syllable_splice_rate``/``syllable_splice_deviation_rate`` (``traits.
+    syllable_splice_rate``/``.syllable_splice_deviation_rate``): whether
+    *this* gloss's own candidates are all built by splicing real donor
+    syllables together (``syllable_splice.build_spliced_word``) instead of
+    ordinary generation -- rolled once per gloss, not once per candidate,
+    so a word's several candidates don't flip between the two. A no-op
+    (zero extra ``rng`` draws) whenever ``syllable_splice_rate<=0.0``, same
+    as every other optional axis here. The finished entry's own ``notes``
+    records which real language(s) it was actually spliced from (``"spliced
+    word: Korean, Mongolian"``), the same way ``real_words.py`` tags a
+    whole-word borrowing -- lets a generated lexicon's own spliced words be
+    found/counted directly rather than only inferred.
     """
     gloss_key = gloss.lower()
     reference_profiles = match_profiles(source_languages)
@@ -657,9 +673,23 @@ def build_pending_word(
             tones = shift_high_tone_to_antepenult(tones)
         tone_marks = tuple(tone_system.mark("", tone) for tone in tones)
 
+    use_splice = False
+    weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...] = ()
+    if syllable_splice_rate > 0.0:
+        weighted_profiles = match_profiles_weighted(source_languages, source_language_weights)
+        use_splice = syllable_splice.has_donors(weighted_profiles) and rng.random() < syllable_splice_rate
+
     seen: set[str] = set()
     candidates: list[str] = []
+    splice_languages: dict[str, tuple[str, ...]] = {}
     for _ in range(num_candidates):
+        spliced = (
+            syllable_splice.build_spliced_word(
+                rng, inventory, structure, num_syllables, weighted_profiles, syllable_splice_deviation_rate,
+            )
+            if use_splice
+            else None
+        )
         word = word_builder.build_word(
             rng, inventory, structure, num_syllables, tone_marks, size_bias=size_bias,
             stress_pattern=stress_pattern, stress_deviation_rate=stress_deviation_rate,
@@ -669,13 +699,17 @@ def build_pending_word(
             word_accent_deviation_rate=word_accent_deviation_rate, word_accent_strictness=strictness,
             word_accent_length_rate=word_accent_length_rate, word_accent_window=word_accent_window,
             word_level_phonology=word_level_phonology, word_level_phonology_strictness=strictness,
+            prebuilt_syllables=spliced.syllables if spliced is not None else None,
         )
         if word not in seen:
             seen.add(word)
             candidates.append(word)
+            if spliced is not None:
+                splice_languages[word] = spliced.source_languages
 
     def finish(chosen: str) -> LexicalEntry:
         assigned_class = word_class_gen.assign_word_class(rng, word_classes, word_class_deviation_rate, pos)
+        chosen_languages = splice_languages.get(chosen)
         chosen = word_class_gen.apply_word_class(
             rng, assigned_class, chosen, inventory,
             stress_pattern, stress_deviation_rate, strictness, structure,
@@ -690,6 +724,7 @@ def build_pending_word(
             pos=pos,
             tones=tones,
             word_class=assigned_class.name if assigned_class is not None else None,
+            notes=f"spliced word: {', '.join(chosen_languages)}" if chosen_languages else "",
         )
 
     return PendingWord(gloss=gloss, pos=pos, candidates=candidates, finish=finish)
@@ -717,6 +752,9 @@ def propose_word(
     model: str = DEFAULT_MODEL,
     word_length_preference: float = 0.0,
     vowel_reduction_affinity: float = 0.0,
+    source_language_weights: tuple[float, ...] = (),
+    syllable_splice_rate: float = 0.0,
+    syllable_splice_deviation_rate: float = 0.0,
 ) -> LexicalEntry:
     """Build candidate forms deterministically (``build_pending_word``),
     then pick one -- via a uniform seeded-rng pick by default
@@ -730,6 +768,8 @@ def propose_word(
         num_candidates=num_candidates, favor_short=favor_short, source_languages=source_languages,
         strictness=strictness, word_classes=word_classes, word_class_deviation_rate=word_class_deviation_rate,
         word_length_preference=word_length_preference, vowel_reduction_affinity=vowel_reduction_affinity,
+        source_language_weights=source_language_weights, syllable_splice_rate=syllable_splice_rate,
+        syllable_splice_deviation_rate=syllable_splice_deviation_rate,
     )
     if isinstance(pending, LexicalEntry):
         return pending

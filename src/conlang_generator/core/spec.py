@@ -31,6 +31,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from conlang_generator.core.lexicon import PartOfSpeech
+from conlang_generator.core.phonology import PhonotacticsForce
 from conlang_generator.core.romanization import OrthographyForce
 from conlang_generator.core.script import ScriptGridForce, ScriptTraitsForce
 from conlang_generator.core.traits import TraitProfile
@@ -113,6 +114,11 @@ class GenerationSpec(BaseModel, frozen=True):
     ``None`` (the default) means "not forced, let ``generation.script_gen.generate_script`` roll the
     main grid normally and the diacritic grid match it" -- only consulted when a script is actually
     generated."""
+    forced_phonotactics: PhonotacticsForce = PhonotacticsForce()
+    """Same unconditional channel again, for a single symbol's own onset/
+    coda positional behavior -- see ``PhonotacticsForce``'s own docstring.
+    All-empty (the default) means "not forced, let the normal reference-
+    profile-driven roll in ``generation/phonology_gen.py`` decide"."""
     seed_examples: tuple[SeedExample, ...] = ()
     """Literal words the user supplied; always fully resolved (``ipa`` set)
     by the time this reaches ``generate_language`` -- see

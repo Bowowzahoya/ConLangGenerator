@@ -62,6 +62,26 @@ def test_regenerate_phonology_is_reproducible():
     assert a == b
 
 
+def test_regenerate_phonology_records_its_own_provenance_in_history():
+    # So a saved tweak's own lineage is self-documenting -- the exact gap
+    # found on the real `moorian-base` language (its `history` field never
+    # recorded the regenerations/grafts it actually underwent), fixed
+    # prospectively for every `regenerate_*` tweak, not just this one.
+    base = _base()
+    tweaked = regenerate_phonology("Tweaked", base, {"altitude": 1.0}, FakeLLMClient())
+    assert tweaked.history[:-1] == base.history
+    assert "altitude=1.0" in tweaked.history[-1]
+    assert base.name in tweaked.history[-1]
+
+
+def test_regenerate_phonology_adapt_words_records_both_its_own_and_the_adapt_step_in_history():
+    base = _base()
+    tweaked = regenerate_phonology_adapt_words("Tweaked", base, {"altitude": 1.0}, FakeLLMClient())
+    assert tweaked.history[:-2] == base.history
+    assert "altitude=1.0" in tweaked.history[-2]
+    assert "adapted" in tweaked.history[-1]
+
+
 @pytest.mark.parametrize("field", ["altitude", "aesthetic_harshness", "phonotactic_restrictiveness"])
 def test_regenerate_phonology_accepts_every_allowed_field(field):
     base = _base()

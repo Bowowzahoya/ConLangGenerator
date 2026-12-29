@@ -18,7 +18,13 @@ from conlang_generator.translation.translator import _render_plan, translate_to_
 from tests._shared_language import cached_language
 
 _CLIENT = FakeLLMClient()
-_SEED = 278  # SVO, nominative-accusative; core vocabulary has mountain/see/river
+_SEED = 4  # has_articles=True; core vocabulary has mountain/see/river/king-coinage behavior
+# (Re-found from seed=278 after the romanization rng split, docs/ROADMAP.md
+# section 7, shifted downstream draws -- re-found against this file's own
+# full set of needs, including the multi-sentence mark-placement test,
+# rather than reusing test_translator.py's own _NOM_ACC_SEED, which no
+# longer satisfies this file's own multi-sentence property at the newer
+# seed that one needed.)
 
 
 def _language(seed: int = _SEED):

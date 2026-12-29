@@ -21,19 +21,40 @@ _CLIENT = FakeLLMClient()
 _language = cached_language
 
 
-def _find(predicate, limit: int = 200):
+def _find(predicate, limit: int = 500, check=None):
     for seed in range(1, limit):
         language = _language(seed)
-        if predicate(language.grammar):
+        if predicate(language.grammar) and (check is None or check(language)):
             return language
     raise AssertionError("no seed found")
 
 
 def _animacy_language(object_agreement: bool | None = None):
+    # Beyond the class/article shape, this also needs: exactly 3 article
+    # forms (bare + one per class -- no extra number/case agreement on
+    # articles, matching the same exclusion `test_a_language_without_
+    # classes_leaves_the_article_bare` already applies below), and subject/
+    # object agreement realized as a suffix the "see"-stem-prefix check in
+    # `_verb_token` can still find -- neither expressible as a single
+    # grammar-field predicate, so checked behaviorally instead.
+    def _well_behaved(language):
+        g = language.grammar
+        if "article" in g.number_agreement_targets or "article" in g.case_agreement_targets:
+            return False
+        forms = _article_forms(language)
+        if len(forms) != 3:
+            return False
+        stem = language.lexicon.by_gloss("see").romanization[:2]
+        for sentence in ("the dog sees you", "the river sees you", "I see you"):
+            if not any(t.startswith(stem) for t in _tokens(language, sentence)):
+                return False
+        return True
+
     return _find(
         lambda g: g.noun_classes == ("animate", "inanimate")
         and g.has_articles
-        and (object_agreement is None or g.object_agreement is object_agreement)
+        and (object_agreement is None or g.object_agreement is object_agreement),
+        check=_well_behaved,
     )
 
 

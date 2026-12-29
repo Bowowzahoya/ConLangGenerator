@@ -93,6 +93,38 @@ def test_tweak_from_regenerate_words_saves_a_new_language_with_a_fresh_lexicon(t
     assert [e.ipa for e in tweaked.lexicon.entries] != [e.ipa for e in base.lexicon.entries]
 
 
+def test_tweak_from_regenerate_words_threads_a_forced_onset_exclusion_through(tmp_path, monkeypatch):
+    # Real gap this closes: regenerate_phonology used to only ever take
+    # trait_overrides, so --force-onset-exclude/--force-coda-frequency
+    # (CLI-only flags on the fresh-generation path) were silently inert
+    # under --tweak-from --words regenerate even though both flags parse
+    # fine there -- the override just never reached GenerationSpec.
+    runner = _runner(tmp_path, monkeypatch)
+    base_result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "tweak-base-q", "--seed", "5", "--llm", "fake",
+            "--vocabulary-size", "10", "--example", "x=q|q|noun",
+        ],
+    )
+    assert base_result.exit_code == 0
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--tweak-from", "tweak-base-q", "--name", "tweak-regen-q", "--words", "regenerate",
+            "--force-onset-exclude", "q", "--prompt", "ignored", "--llm", "fake",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    tweaked = repo.load("tweak-regen-q")
+    assert "q" in tweaked.phonology.consonant_symbols()
+    assert "q" in tweaked.syllable_structure.excluded_onset_consonants
+
+
 def test_tweak_from_adapt_words_keeps_the_same_glosses(tmp_path, monkeypatch):
     runner = _runner(tmp_path, monkeypatch)
     _make_base(runner)

@@ -9,6 +9,7 @@ import unicodedata
 from conlang_generator.core.grammar import MorphologicalType
 from conlang_generator.core.language import Language
 from conlang_generator.core.lexicon import LexicalEntry, Lexicon, PartOfSpeech
+from conlang_generator.core.phonology import PhonotacticsForce
 from conlang_generator.core.romanization import OrthographyForce, apply_grammatical_spelling
 from conlang_generator.core.script import ScriptTraits
 from conlang_generator.core.spec import GenerationSpec
@@ -74,14 +75,24 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
         phonology_rng, phonology_spec
     )
     seed_orthography = romanization_gen._seed_orthography_profile(phonology_spec.seed_examples, inventory)
+    # Own independent stream (same pattern as phonology_rng above) so tuning
+    # `romanization_mapping_strictness` on a *fresh* generation never shifts
+    # any of `rng`'s own downstream grammar/lexicon draws (verified: that
+    # stream's own sequence is byte-identical regardless of this field).
+    # `regenerate_romanization` (tweaking an *already-saved* language)
+    # doesn't actually depend on this split -- it re-derives romanization
+    # directly from its own separate `":romanization-tweak"` stream instead
+    # of replaying this function at all, the same shape
+    # `regenerate_orthography` already uses.
+    romanization_rng = random.Random(f"{spec.seed}:romanization")
     romanization = romanization_gen.generate_romanization(
-        rng,
+        romanization_rng,
         inventory,
         spec.traits.source_languages,
         spec.traits.requested_orthography_style,
         spec.forced_orthography,
         spec.allow_all_caps,
-        spec.traits.source_language_strictness,
+        spec.traits.romanization_mapping_strictness,
         spec.traits.source_language_weights,
         extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
     )
@@ -578,6 +589,9 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
             word_class_deviation_rate=grammar.word_class_deviation_rate,
             word_length_preference=spec.traits.word_length_preference,
             vowel_reduction_affinity=spec.traits.vowel_reduction_affinity,
+            source_language_weights=spec.traits.source_language_weights,
+            syllable_splice_rate=spec.traits.syllable_splice_rate,
+            syllable_splice_deviation_rate=spec.traits.syllable_splice_deviation_rate,
         )
 
     def normalized_form(romanization_str: str) -> str:
@@ -1010,7 +1024,8 @@ def generate_evolved_language(name: str, spec: GenerationSpec, llm_client: LLMCl
 
 
 def regenerate_phonology(
-    name: str, language: Language, trait_overrides: dict[str, float], llm_client: LLMClient
+    name: str, language: Language, trait_overrides: dict[str, float], llm_client: LLMClient,
+    forced_phonotactics: PhonotacticsForce | None = None,
 ) -> Language:
     """Re-rolls ``language``'s own phonology from ``trait_overrides`` (a
     dict of trait name -> new value, keys restricted to
@@ -1020,6 +1035,18 @@ def regenerate_phonology(
     key outside that allowlist, rather than silently ignoring it or
     letting it quietly also shift grammar; a grammar-affecting trait has
     no equivalent regeneration path yet (item 8).
+
+    ``forced_phonotactics``, when given, *replaces* (not merges with)
+    ``language.spec``'s own existing value outright -- the CLI's own
+    ``--force-onset-exclude``/``--force-coda-frequency`` flags are the
+    only caller that ever passes one, and they're meant to fully
+    describe the desired override each time, the same "explicit always
+    wins outright, no silent accumulation across tweaks" precedent
+    every other forced_* field in this project already follows. Left at
+    its default ``None``, the base language's own existing
+    ``forced_phonotactics`` (its default empty no-op, if it was never
+    set) carries over completely unchanged, exactly like every other
+    ``GenerationSpec`` field this function doesn't explicitly touch.
 
     Implementation is simpler than the original plan sketch: rather than
     a bespoke function that manually re-derives phonology/romanization/
@@ -1053,12 +1080,19 @@ def regenerate_phonology(
             f"({', '.join(PHONOLOGY_ONLY_TRAIT_FIELDS)}), got: {', '.join(sorted(unknown))}"
         )
     new_traits = language.spec.traits.model_copy(update=trait_overrides)
-    new_spec = language.spec.model_copy(update={"traits": new_traits})
-    return generate_language(name, new_spec, llm_client)
+    spec_updates: dict[str, object] = {"traits": new_traits}
+    if forced_phonotactics is not None:
+        spec_updates["forced_phonotactics"] = forced_phonotactics
+    new_spec = language.spec.model_copy(update=spec_updates)
+    regenerated = generate_language(name, new_spec, llm_client)
+    overrides_text = ", ".join(f"{k}={v}" for k, v in trait_overrides.items())
+    reason = f"tweaked phonology from '{language.name}' ({language.slug}): {overrides_text}"
+    return regenerated.model_copy(update={"history": language.history + (reason,)})
 
 
 def regenerate_phonology_adapt_words(
-    name: str, language: Language, trait_overrides: dict[str, float], llm_client: LLMClient
+    name: str, language: Language, trait_overrides: dict[str, float], llm_client: LLMClient,
+    forced_phonotactics: PhonotacticsForce | None = None,
 ) -> Language:
     """Like ``regenerate_phonology`` (same validation, same "grammar
     stays typologically identical" guarantee), except each of
@@ -1107,7 +1141,7 @@ def regenerate_phonology_adapt_words(
     verbatim (``fit_ipa`` actually had to substitute something) does it
     fall through to the normal re-derivation every other word gets --
     at that point it's no longer a pure, unmodified copy regardless."""
-    regenerated = regenerate_phonology(name, language, trait_overrides, llm_client)
+    regenerated = regenerate_phonology(name, language, trait_overrides, llm_client, forced_phonotactics)
     inventory = regenerated.phonology
     structure = regenerated.syllable_structure
     romanization = regenerated.romanization
@@ -1122,7 +1156,10 @@ def regenerate_phonology_adapt_words(
 
     adapted_entries = tuple(adapt(entry) for entry in language.lexicon.entries)
     return regenerated.model_copy(
-        update={"lexicon": regenerated.lexicon.model_copy(update={"entries": adapted_entries})}
+        update={
+            "lexicon": regenerated.lexicon.model_copy(update={"entries": adapted_entries}),
+            "history": regenerated.history + ("adapted existing words to the new phonology (not recoined)",),
+        }
     )
 
 
@@ -1147,19 +1184,19 @@ def regenerate_orthography(
     today, so this reuses that exact same validated-input shape rather
     than re-validating a second time here.
 
-    Unlike ``regenerate_phonology``, this can't just edit ``GenerationSpec.
-    forced_orthography`` and call ``generate_language`` again:
-    ``romanization_gen.generate_romanization`` draws from the *same* shared
-    ``rng`` stream grammar/lexicon coining also draw from (no independent
-    ``":romanization"`` stream exists the way phonology's own
-    ``":phonology"`` stream does -- see ``generate_language``'s own comment
-    on ``phonology_rng`` for exactly why that split was made), so re-rolling
-    it that way would also shift grammar/lexicon output, not just the
-    spelling. Instead, this re-derives just the romanization scheme (from
-    its own new, independent ``":orthography-tweak"`` stream, so repeated
-    tweaks stay reproducible and never collide with any other stream) and
-    re-spells each existing entry from its own unchanged ``ipa`` -- the
-    *sound* of every word never changes here, only how it's written.
+    Fresh generation's own romanization call now also has its own
+    independent ``":romanization"`` stream (added alongside
+    ``romanization_mapping_strictness``, see ``generate_language``'s own
+    comment on ``romanization_rng``), so ``regenerate_phonology``'s "just
+    edit the spec and call ``generate_language`` again" simplification
+    would technically be sound here too. This function predates that split
+    and still re-derives the romanization scheme directly instead, from its
+    own independent ``":orthography-tweak"`` stream (so repeated tweaks stay
+    reproducible and never collide with any other stream), then re-spells
+    each existing entry from its own unchanged ``ipa`` -- the *sound* of
+    every word never changes here, only how it's written. Left as-is rather
+    than refactored to match, since nothing about its own behavior needs to
+    change and doing so is out of scope for the stream split itself.
 
     There is no "regenerate" vs. "adapt" words mode the way phonology
     tweaking has one: since the IPA itself never changes, every entry is
@@ -1187,7 +1224,7 @@ def regenerate_orthography(
         traits.requested_orthography_style,
         new_forced,
         language.spec.allow_all_caps,
-        traits.source_language_strictness,
+        traits.romanization_mapping_strictness,
         traits.source_language_weights,
         extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
     )
@@ -1200,12 +1237,78 @@ def regenerate_orthography(
 
     new_entries = tuple(respell(entry) for entry in language.lexicon.entries)
     new_spec = language.spec.model_copy(update={"forced_orthography": new_forced})
+    overrides_text = ", ".join(f"{k}={v}" for k, v in overrides.items())
+    reason = f"tweaked orthography from '{language.name}' ({language.slug}): {overrides_text}"
     return language.model_copy(
         update={
             "name": name,
             "romanization": romanization,
             "spec": new_spec,
             "lexicon": language.lexicon.model_copy(update={"entries": new_entries}),
+            "history": language.history + (reason,),
+        }
+    )
+
+
+def regenerate_romanization(name: str, language: Language, new_strictness: float, llm_client: LLMClient) -> Language:
+    """Re-derives ``language``'s own romanization scheme at a new
+    ``romanization_mapping_strictness`` -- the one dial controlling how
+    often a symbol adopts a matched ``source_languages`` profile's own
+    curated spelling convention outright (see that trait field's own
+    docstring) -- leaving phonology, grammar, script, and the core
+    lexicon's own chosen words/``ipa`` byte-identical. The roadmap item
+    this implements (``docs/ROADMAP.md`` section 7).
+
+    Same shape as ``regenerate_orthography`` (not ``regenerate_phonology``'s
+    "edit the spec and call ``generate_language`` again" simplification,
+    which an earlier version of this function used): re-derives the
+    romanization scheme directly, from its own independent
+    ``":romanization-tweak"`` stream (so repeated tweaks stay reproducible
+    and never collide with ``generate_language``'s own ``":romanization"``
+    stream or ``regenerate_orthography``'s own ``":orthography-tweak"``
+    one), then re-spells every existing entry from its own unchanged
+    ``ipa`` -- grammar is never touched at all, so it is never even at risk
+    of ``resolve_collisions``/``roll_derivation``/``roll_paradigms``
+    re-rolling an affix's exponent because the new romanization scheme
+    changed which affixes now spell alike (the residual coupling an
+    earlier, ``generate_language``-based version of this function had, see
+    the trait field's own docstring history) -- those three functions run
+    only during a *fresh* generation pass, which this never performs."""
+    rng = random.Random(f"{language.spec.seed}:romanization-tweak")
+    traits = language.spec.traits
+    seed_orthography = romanization_gen._seed_orthography_profile(language.spec.seed_examples, language.phonology)
+    romanization = romanization_gen.generate_romanization(
+        rng,
+        language.phonology,
+        traits.source_languages,
+        traits.requested_orthography_style,
+        language.spec.forced_orthography,
+        language.spec.allow_all_caps,
+        new_strictness,
+        traits.source_language_weights,
+        extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
+    )
+
+    def respell(entry: LexicalEntry) -> LexicalEntry:
+        if entry.notes.startswith("real word:"):
+            return entry
+        new_romanization = apply_grammatical_spelling(romanization, romanization.apply(entry.ipa), entry.pos)
+        return entry.model_copy(update={"romanization": new_romanization})
+
+    new_entries = tuple(respell(entry) for entry in language.lexicon.entries)
+    new_traits = traits.model_copy(update={"romanization_mapping_strictness": new_strictness})
+    new_spec = language.spec.model_copy(update={"traits": new_traits})
+    reason = (
+        f"tweaked romanization from '{language.name}' ({language.slug}): "
+        f"romanization_mapping_strictness={new_strictness}"
+    )
+    return language.model_copy(
+        update={
+            "name": name,
+            "romanization": romanization,
+            "spec": new_spec,
+            "lexicon": language.lexicon.model_copy(update={"entries": new_entries}),
+            "history": language.history + (reason,),
         }
     )
 
@@ -1254,4 +1357,8 @@ def regenerate_script(name: str, language: Language, trait_overrides: dict[str, 
         f"{language.spec.seed}:script", language.phonology, new_forced, language.spec.forced_script_grid,
     )
     new_spec = language.spec.model_copy(update={"forced_script_traits": new_forced})
-    return language.model_copy(update={"name": name, "script": script, "spec": new_spec})
+    overrides_text = ", ".join(f"{k}={v}" for k, v in trait_overrides.items())
+    reason = f"tweaked script from '{language.name}' ({language.slug}): {overrides_text}"
+    return language.model_copy(
+        update={"name": name, "script": script, "spec": new_spec, "history": language.history + (reason,)}
+    )

@@ -481,6 +481,7 @@ def build_word(
     word_accent_window: int | None = None,
     word_level_phonology: str = "",
     word_level_phonology_strictness: float = 0.0,
+    prebuilt_syllables: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] | None = None,
 ) -> str:
     """``stress_pattern``/``stress_deviation_rate``/``stress_strictness``
     are the already-resolved values from whichever matched
@@ -547,20 +548,36 @@ def build_word(
     exception to "marks the accented syllable" above -- it marks every
     syllable at once, entirely independent of stress, via its own
     ``accent_marks`` array rather than the single ``accented_index`` this
-    paragraph otherwise describes."""
-    marks = tone_marks or ("",) * num_syllables
+    paragraph otherwise describes.
+
+    ``prebuilt_syllables`` (``None`` -- the default, and every existing
+    caller before this parameter existed -- generates every syllable the
+    normal way below) lets a caller supply its own already-decided
+    ``(onset, nucleus, coda)`` sequence instead, skipping only the
+    generation loop immediately below; everything downstream (word-level
+    phonology, stress, word accent, vowel reduction, final assembly) still
+    runs exactly as it does for a normally-generated word. See
+    ``generation.syllable_splice.build_spliced_word``, the one caller that
+    passes this -- a spliced word still gets *this* language's own
+    suprasegmental dressing (tone/stress/accent), only its raw segmental
+    material comes from elsewhere."""
     harmony_class: VowelBackness | None = None
     if structure.vowel_harmony:
         harmony_class = rng.choice([VowelBackness.FRONT, VowelBackness.BACK])
-    syllables: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = []
-    prev_coda_final: str | None = None
-    for syllable_index in range(num_syllables):
-        onset, nucleus, coda = _build_syllable_parts(
-            rng, inventory, structure, harmony_class, size_bias, prev_coda_final, syllable_index == num_syllables - 1,
-            syllable_index == 0,
-        )
-        syllables.append((onset, nucleus, coda))
-        prev_coda_final = coda[-1] if coda else None
+    if prebuilt_syllables is not None:
+        syllables: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = list(prebuilt_syllables)
+        num_syllables = len(syllables)
+    else:
+        syllables = []
+        prev_coda_final: str | None = None
+        for syllable_index in range(num_syllables):
+            onset, nucleus, coda = _build_syllable_parts(
+                rng, inventory, structure, harmony_class, size_bias, prev_coda_final, syllable_index == num_syllables - 1,
+                syllable_index == 0,
+            )
+            syllables.append((onset, nucleus, coda))
+            prev_coda_final = coda[-1] if coda else None
+    marks = tone_marks or ("",) * num_syllables
     if word_level_phonology and rng.random() < word_level_phonology_strictness:
         # Before stress is assigned (this can shorten the word by a whole
         # syllable, which the stress rule needs to already see) and before

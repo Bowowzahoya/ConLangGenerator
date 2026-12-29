@@ -4,8 +4,13 @@ Orthography (romanization scheme + every lexicon entry's own spelling)
 from a forced style, while phonology/grammar/script and every word's own
 IPA stay byte-identical to the original -- a separate axis from phonology
 tweaking (item 2/4), not combinable with it in one call (see the
-function's own docstring for why: romanization draws from the same
-shared ``rng`` stream grammar/lexicon coining also draw from)."""
+function's own docstring for why: it re-derives romanization directly
+from its own independent ``":orthography-tweak"`` stream rather than
+re-running the rest of the pipeline, so it never touches grammar/lexicon
+IPA at all -- unlike fresh generation's own romanization call, or
+``regenerate_romanization``, which can occasionally shift an inflectional
+affix's exponent through pre-existing spelling-collision avoidance, see
+``romanization_mapping_strictness``'s own docstring)."""
 
 from conlang_generator.core.romanization import OrthographyForce
 from conlang_generator.core.spec import GenerationSpec
@@ -42,6 +47,18 @@ def test_regenerate_orthography_is_reproducible():
     a = regenerate_orthography("Tweaked", base, OrthographyForce(exotic_symbol_style="monoletter"), FakeLLMClient())
     b = regenerate_orthography("Tweaked", base, OrthographyForce(exotic_symbol_style="monoletter"), FakeLLMClient())
     assert a == b
+
+
+def test_regenerate_orthography_records_its_own_provenance_in_history():
+    # So a saved tweak's own lineage is self-documenting -- the exact gap
+    # found on the real `moorian-base` language (its `history` field never
+    # recorded the regenerations/grafts it actually underwent), fixed
+    # prospectively for every `regenerate_*` tweak, not just this one.
+    base = _base()
+    tweaked = regenerate_orthography("Tweaked", base, OrthographyForce(style="wade-giles-style"), FakeLLMClient())
+    assert tweaked.history[:-1] == base.history
+    assert "wade-giles-style" in tweaked.history[-1]
+    assert base.name in tweaked.history[-1]
 
 
 def test_regenerate_orthography_only_applies_non_none_overrides():

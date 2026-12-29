@@ -16,10 +16,10 @@ _CLIENT = FakeLLMClient()
 _language = cached_language
 
 
-def _find(predicate, limit: int = 250):
+def _find(predicate, limit: int = 250, check=None):
     for seed in range(1, limit):
         language = _language(seed)
-        if predicate(language.grammar):
+        if predicate(language.grammar) and (check is None or check(language)):
             return language
     raise AssertionError("no seed found")
 
@@ -200,9 +200,17 @@ def test_a_missing_category_falls_back_to_general_when_rendering():
 
 
 def test_a_noun_numeral_classifier_language_puts_the_numeral_and_classifier_after_the_noun():
+    adjective = PlannedSlot(kind="content", gloss="high", pos="adjective")
+
+    def _adjective_leads(lang):
+        _, _, glosses = _render(lang, _TWO, adjective, _noun("dog"))
+        return glosses[0] == "high" and glosses[1] == "dog" and glosses[3] == "classifier-animal"
+
     language = _find(
         lambda g: g.uses_classifiers and g.classifier_after_noun and "animal" in g.classifier_categories
         and g.classifier_assignment == "category" and g.repeater_rate == 0.0
+        and not g.adjective_after_noun,  # the second half below needs the adjective leading the noun phrase
+        check=_adjective_leads,
     )
     _, tokens, glosses = _render(language, _TWO, _noun("dog"))
     assert glosses[0] == "dog" and glosses[2] == "classifier-animal" and len(tokens) == 3

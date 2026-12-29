@@ -1,0 +1,406 @@
+# Sound generation roadmap
+
+Forward-looking design proposals for phonology/word generation, written up after
+a design discussion (Dec 2026) that started from four concerns: `strictness`
+behaves inconsistently because it's one global knob touching unrelated
+mechanisms; syllable-boundary effects aren't modelled; a language's overall
+sound character is modelled inconsistently across several unrelated
+mechanisms; and generated languages drift further from their source
+language(s) than intended because cluster *legality* (sonority sequencing +
+curated exceptions) is decoupled from cluster *plausibility* (does the source
+language actually favor this combination).
+
+Nothing here is scheduled or estimated against `docs/DEFERRED.md`'s backlog --
+these are larger proposals that need their own implementation plans before
+becoming tracked work. Smaller, already-scoped gaps stay in `DEFERRED.md`;
+things deliberately not done belong in `LIMITATIONS.md`; current implemented
+state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
+**S** = an hour or two, **M** = a session, **L** = a multi-session feature.
+
+---
+
+## Design principles (apply to every section below)
+
+- **Coarse dial sets defaults and a range for fine dials, everywhere.** Not
+  just for sound character (§4) -- every section that ends up with several
+  related dials should get one coarse entry point with sane defaults, with
+  the fine-grained dials available as opt-in overrides for power users.
+- **Tags are universal axes, computed from fields phonemes already have.**
+  Consonant axes: `place`, `manner`, `voiced`, `ejective`, `aspirated`,
+  `pharyngealized`, `long`, `palatalized`, `breathy`, and a new `click: bool`
+  field (see below). Vowel axes: `height`, `backness`, `rounded`, `long`,
+  `diphthong`, `nasalized`. The axis vocabulary never changes per source
+  language; only the *measured share* on a given axis is source-specific
+  (exactly the way frequency tiers already work: the tier concept is
+  universal, which symbols land in which tier is per-profile data).
+- **A "group" is one axis value on one categorical dimension -- never an
+  intersection of two or more independent flags.** Measured directly against
+  the current 192-consonant pool: `place x manner x ejective` buckets are
+  *all* size 1, and `place x manner x voiced x aspirated` is almost all size
+  1 (max 3). Intersecting a phonation/secondary-articulation flag with
+  place+manner collapses to the same granularity individual-sound copying
+  (§1 level 3) already covers, so it buys nothing. `place x manner` alone
+  (a "series", e.g. the alveolar stop series t/d/tʰ/tʼ/...) stays usefully
+  multi-membered (up to 17 in the current pool) because phonation variants
+  multiply *within* it, but that's the ceiling, not an invitation to add a
+  third axis. The existing hardcoded groups (`_ASPIRATED_GROUP`,
+  `_EJECTIVES`, `_UVULAR_GROUP`, `_PHARYNGEALIZED_GROUP`, `_GEMINATE_GROUP`,
+  `_PALATALIZED_GROUP`, `_ALVEOLO_PALATAL_GROUP`, `_BREATHY_GROUP`,
+  `_PRE_ASPIRATED_GROUP` in `generation/phonology_gen.py`) already follow
+  this shape -- each is one axis value spanning across the others. They
+  become tag-computed instead of hand-maintained symbol lists; nothing about
+  *how* groups are defined needs to change.
+- **No separate "named technical group" layer.** Tags/groups stay unnamed
+  plumbing. The only user-facing names live at the language-character preset
+  level (§4) -- "nasal", "harsh", etc. -- each one a bundle of coarse
+  defaults over several underlying dials, not a new naming layer in its own
+  right.
+- **Sparse source data gets confidence-scaled, not silently trusted or
+  silently ignored.** Applies identically whether the source is a curated
+  reference profile or a user's own `--examples-file` word list (§6) --
+  one mechanism, not a special case per source kind. Two different regimes:
+  - *Type-level* (does the source's inventory include tag X at all, and how
+    many distinct phonemes carry it): low-noise even from a small profile,
+    because a curated inventory is a complete census, not a sample.
+  - *Token-level* (how often tag X's phonemes actually occur in real words,
+    or how often a specific cluster occurs): genuinely sample-size-sensitive.
+    A handful of words can easily have zero instances of something the real
+    language allows commonly.
+  Proposed handling: an effective confidence `min(1.0, observed_count /
+  threshold)` multiplies the user's requested frequency-strictness before it
+  feeds the existing `biased_probability`/`_strict_weight`-style
+  interpolation curve, so strictness=1.0 against a source with too little
+  data for *that specific axis* automatically softens toward the neutral
+  baseline instead of claiming false precision. `threshold` scales with how
+  rare the thing being measured is (inventory membership needs almost no
+  observations; a 3-consonant cluster's frequency needs the most). Backoff
+  on an under-confident axis goes to the coarser group average or the
+  existing universal floor (`_ensure_floor`/`_MIN_CONSONANTS`), never to a
+  bare zero -- an absence in a small sample is a measurement artifact, not a
+  linguistic claim. Worth surfacing which axes were trusted vs. auto-softened
+  somewhere inspectable (debug output), not just applying it silently.
+- **`click` becomes a first-class field.** Today clicks are identified only
+  by literal character membership in `CLICK_CHARACTERS` (`core/phonology.
+  py`), not a boolean field like `ejective`/`aspirated`/`breathy`. Needs a
+  real `click: bool` on `Consonant` before clicks can be queried the same
+  uniform way as every other tag.
+- **Every new dial needs its own rng-stream isolation, or tuning it
+  reshuffles the whole lexicon instead of nudging it.** Measured directly
+  (two 80-word `--llm fake` generations, same seed, source languages and
+  vocabulary size): nudging `--strictness` from 0.5 to 0.55 changed 75 of 78
+  shared words (96%), because `source_language_strictness` is read by
+  `romanization_gen`, `word_class_gen`, and the entire `lexicon_gen` coining
+  loop, all of which still share one sequentially-advancing
+  `rng = random.Random(spec.seed)` in `generator.py` -- shifting how many
+  draws any one of them consumes reshuffles every draw after it, including
+  every later word's own candidate pick. By contrast, setting
+  `--trait nasality=0.3` on the same seed produced **byte-identical** output
+  for all 78 words, because phonology already runs on its own independent
+  `random.Random(f"{spec.seed}:phonology")` stream (and `nasality` is in
+  `core.traits.PHONOLOGY_ONLY_TRAIT_FIELDS`), so nothing downstream shifts.
+  That split -- and the matching one for orthography
+  (`":orthography-tweak"`) -- was deliberate, precedented work (`docs/
+  DEFERRED.md`'s "Tweaking an existing language" item 1 and item 9); every
+  dial this roadmap adds needs the same treatment, or a user changing one
+  dial on a saved language like Moorian will see the Dec-2026 experiment's
+  96%-reshuffle behavior instead of a controlled, local change. Grammar-
+  affecting traits don't have this yet at all (item 8, explicitly deferred) --
+  worth lining this roadmap's rollout order up with closing that gap, not
+  just with the dial semantics themselves.
+
+  **An independent stream isn't a complete guarantee, though -- §7's own
+  implementation found a second, narrower failure mode, then closed it for
+  the one path that actually matters.** `inflection_gen.resolve_collisions`/
+  `derivation_gen.roll_derivation`/`paradigm_gen.roll_paradigms` all take the
+  *current* romanization scheme as a direct input and deliberately re-roll
+  an affix whenever its spelled form collides with another one -- a real
+  content dependency, not a stream-position artifact, so giving a dial its
+  own stream (§7's `romanization_mapping_strictness` did) stops it from
+  reshuffling the *shared* stream's draw sequence, but doesn't by itself stop
+  it from rippling into grammar through any *content* channel downstream
+  code still reads (measured on `moorian-base`'s own 512-word lexicon:
+  comparing two *fresh* generations differing only in this field left
+  24-32% of IPA different). The fix that actually matters in practice isn't
+  closing that content channel in general (a separate, larger change) -- a
+  *tweak* function never needs to run those three functions again at all,
+  since grammar shouldn't be touched by a spelling-only dial in the first
+  place. `generator.regenerate_romanization` was rewritten to re-derive
+  only the romanization scheme and respell the existing lexicon directly
+  (`regenerate_orthography`'s own pre-existing shape), sidestepping the
+  whole issue for the "tweak an *existing* saved language" case -- grammar
+  now comes out byte-identical there, confirmed on `moorian-base` itself.
+  Every later dial in this roadmap should default to that same "tweak
+  functions re-derive directly, never replay the full pipeline" shape
+  rather than relying on rng isolation alone.
+
+  **A second, more pervasive version of the same failure mode, found
+  implementing §1 level 1 (`phoneme_size_strictness`).** The `nasality`
+  measurement above ("byte-identical output for all 78 words") is real for
+  that specific seed and nudge, but doesn't generalize the way its own
+  wording suggests -- re-measured directly across several seeds, both for
+  `phoneme_size_strictness` and, retroactively, for `nasality` itself:
+  **whenever a phonology-only trait actually changes which symbols end up
+  in the drawn inventory**, grammar's own inflectional-affix forms and the
+  lexicon's own coined words differ too, because both are built *from* that
+  inventory -- a direct content dependency, not a stream-position artifact,
+  exactly the same shape §7's `resolve_collisions` finding above already
+  has, just via a more pervasive channel (inventory membership itself,
+  touched by nearly every phonology dial, not one orthography-aware
+  collision check). Confirmed the converse too: at a seed where the trait
+  change happens not to move the inventory at all (e.g. an already-8-
+  consonant Hawaiian-sourced draw staying at 8 under `phoneme_size_
+  strictness=1.0`), grammar and lexicon come out fully byte-identical. So
+  the actual, honest guarantee an independent stream gives is narrower than
+  "nothing downstream shifts": no *extra* draws, no shifted stream
+  *position*, and a true no-op only when the inventory itself doesn't
+  change. Every `PHONOLOGY_ONLY_TRAIT_FIELDS` member that can change
+  inventory membership (most of them) should be read with this caveat, not
+  just new dials this roadmap adds -- and any future dial's own docstring
+  should state this precisely rather than repeating the overclaim.
+
+- **A saved language's own provenance has to be self-documenting, or a gap
+  like `moorian-base`'s own recurs.** Found while verifying §7 live:
+  `moorian-base`'s saved `history` field read only `"generated core
+  language"`, even though it had actually been regenerated more than once
+  with different trait values and had a one-off structural grammar graft
+  reapplied each time -- none of that was ever recorded, because none of
+  those steps went through a function that appends to `history`. Replaying
+  its own saved spec through a plain fresh generation reproduced only 4.5%
+  of its own lexicon as a direct result -- expected, once the gap was
+  understood (its real history was never a single clean generation to
+  begin with), but misleading until then. Fixed prospectively, not just
+  diagnosed: every `regenerate_*` tweak function now appends its own
+  one-line "tweaked from X: ..." entry to the returned language's
+  `history`, the same convention `with_new_words`/`with_new_idiom` already
+  use for lexicon-level changes. `moorian-base`'s own saved `history` was
+  also corrected by hand to the real sequence of events, as far as it could
+  still be reconstructed from this document's own past entries (the very
+  first structural graft's own original parameters were never recorded
+  anywhere and are not recoverable). Any future one-off script that
+  regenerates and overwrites a saved language outside the `regenerate_*`
+  functions should append its own `history` entry too, by hand if nothing
+  else -- this is exactly how the gap happened the first time.
+
+---
+
+## 1. Single sounds, hierarchical generation (L, level 1 done)
+
+Replace the single global `source_language_strictness` with an explicit,
+independent dial at each grain, so "how much is copied from source" stops
+silently meaning five different things depending on which code path reads it.
+
+1. **Inventory size -- done.** `phoneme_size_strictness`: at 1.0, the
+   generated consonant/vowel inventory size matches the (weighted) source's
+   own size exactly; at 0.0, size is drawn from today's existing neutral
+   baseline (the richness-trait-driven distribution plus `_MIN_CONSONANTS`'s
+   floor). Always a random roll except at exactly 1.0 -- implemented as a
+   deterministic pad/trim (`phonology_gen._apply_phoneme_size_strictness`)
+   layered on top of the existing organic draw, taking no `rng` of its own so
+   it adds no draws and never shifts any other draw's own position (inherits
+   the existing `":phonology"` stream's isolation for free -- no new stream
+   split was needed, unlike section 7's romanization work). Verified: seed 1,
+   Hawaiian (8 consonants, the smallest curated profile) organically draws 11
+   at the default, pulled down to exactly 8 at `strictness=1.0`; Arabic (48,
+   the largest) organically draws 24, pulled up to exactly 48; 0.5 lands
+   strictly between the two extremes. See `architecture/OVERVIEW.md`'s own
+   entry for a further, more important finding this surfaced: an independent
+   stream does *not* by itself guarantee grammar/lexicon content stays
+   unchanged (only that no extra draws happen) -- whenever the dial actually
+   changes inventory membership, grammar and lexicon, which are built *from*
+   that inventory, can change too, a real content dependency confirmed at
+   both a changed-inventory seed and an unchanged-inventory seed (where
+   everything downstream does stay byte-identical). This generalizes beyond
+   this one dial -- see the Design principles section above's own new bullet.
+2. **Group share** (tag-based, per the Design principles above).
+   - `phoneme_character_inventory_strictness`: what fraction of the sized
+     inventory's slots are filled by tag-membership drawn from the source
+     vs. filled randomly or from another named source.
+   - `phoneme_character_frequency_strictness`: how closely the *share*
+     devoted to each tag bucket matches the source's own measured share,
+     confidence-scaled. Modelled separately per onset/nucleus/coda position,
+     reusing the existing per-position multiplier machinery in
+     `_resolve_position_multipliers`.
+3. **Individual sounds.**
+   - `phoneme_inventory_strictness`: within whatever a level-2 tag bucket
+     allows, what fraction of slots are the source's own specific curated
+     symbol vs. random/other-source within the same bucket.
+   - `phoneme_frequency_strictness`: how closely each symbol's own frequency
+     tracks the source's measured per-symbol frequency, confidence-scaled,
+     again modelled separately per onset/nucleus/coda.
+
+Sonority-sequencing exceptions need no separate dial -- they're already
+inherited through level 3's cluster cascade (§2) via the existing
+`attested_onset_clusters`/`sonority.with_attested` override mechanism.
+
+Reuse: `_strict_group_members`'s existing two-level roll (the group fires as
+a whole, then per-member grading) is the right shape for how levels 2 and 3
+interact once tags replace the hardcoded group constants.
+
+## 2. Onset/nucleus/coda-level generation (L, partly data-blocked)
+
+Parallel cascade for clusters (onset/coda) and vowel glides (nucleus: single
+vowel vs. diphthong, and triphthong if that's ever built -- see `docs/CLI.md`
+on diphthongs; triphthongs are currently unmodeled entirely), aimed at the
+"legal by sonority sequencing but implausible for this source" problem.
+
+- **Generation share** (general, both clusters and glides):
+  `cluster_generation_share` -- what fraction of onsets/codas in generated
+  words are drawn as a whole curated cluster vs. built sound-by-sound under
+  SSP plus its exceptions. `vowel_glide_generation_share` -- same, for
+  nuclei.
+- **Size** (level 4): `cluster_size_inventory_strictness` /
+  `vowel_glide_size_inventory_strictness` copy which cluster/glide *sizes*
+  exist at all; `cluster_size_frequency_strictness` /
+  `vowel_glide_size_frequency_strictness` copy how often each size is
+  actually used. Both confidence-scaled per the sparse-data mechanism.
+- **Identity** (level 5): `cluster_inventory_strictness` -- which specific
+  clusters, sourced vs. random within the size envelope level 4 set.
+  `cluster_frequency_strictness` -- confidence-scaled frequency match.
+
+**Known limitation, stated up front rather than discovered later:** most
+curated reference profiles today have far too little curated triple/quad
+data for level 5 to mean much above pairs (prior survey: ~20/25 profiles
+curate exactly one triple, almost none curate a quad). Either richer
+per-profile cluster corpora need mining first (check what the existing
+`conlang audit-lexicons` tool already extracts, and whether it captures
+frequency, not just legality), or the confidence-scaling mechanism will
+correctly soften level 5 toward the random baseline for most profiles --
+that's the honest behavior to ship, not a bug to paper over with fake
+precision.
+
+## 3. Syllable-level generation (unscoped placeholder)
+
+Kept on the roadmap as a stated possibility only. Revisit once §1/§2 exist --
+worth checking first whether whole-syllable copying would add anything those
+two don't already give for free before specifying any dial here.
+
+## 4. Sound character of the language (M to scope, L to wire up)
+
+Named, non-linguist-facing presets (nasal, harsh, breathy, ejective-heavy,
+click-rich, pharyngealized/emphatic, tonal, ...) that each set coarse
+defaults across several of §1/§2's underlying dials at once -- the
+coarse-dial design principle, applied to the section it was first proposed
+for.
+
+- **First deliverable, before any dial lands:** a concrete survey of which
+  real typological bundles are worth modelling as presets, and for each one,
+  exactly which underlying tag-share (and, once it exists, cluster-share and
+  border-effect) dials it sets, and to what default range. This is its own
+  research/design pass, not a detail to fill in while implementing.
+- **Explicit scope correction carried over from an earlier discussion:** a
+  "nasal" preset must set both vowel-nasalization share *and* (once §5
+  exists) nasal harmony/spreading -- not just today's isolated `nasality`
+  dial, which only raises vowel-nasalization inclusion rate and has no
+  harmony mechanism or nasal-consonant correlation at all.
+- `aesthetic_harshness` is the closest existing prior art (one dial already
+  reweighting several independent pools together) and should be re-expressed
+  as one of these named presets once the preset system exists, rather than
+  staying its own bespoke mechanism.
+
+## 5. Syllable border effects (L)
+
+Real cross-syllable alternation (assimilation, epenthesis, deletion,
+gemination, resyllabification), sourceable from a profile instead of
+hardcoded per-language dispatch.
+
+- **Current blocker:** `generation/word_phonology.py`'s `apply()` is a closed
+  if/elif dispatch on a fixed rule name (`"korean_assimilation"`,
+  `"hindi_schwa_deletion"`, `"bengali_final_vowel_deletion"`) -- doesn't
+  generalize to an arbitrary profile without a code change per language.
+- **Proposed direction:** make border rules data-driven. A profile declares
+  a small ordered list of structured rules (trigger: a coda/onset symbol or
+  tag-class pair; effect: substitute/delete/insert/geminate), read by one
+  generic engine instead of one function per named rule. The three existing
+  rules get re-expressed as data under the new engine (ported, not deleted)
+  to prove it covers what's already supported before extending to new
+  profiles.
+- **Open question, not yet resolved:** whether/how strictness applies here
+  (a per-rule adoption-probability roll, same `_strict_weight` shape as
+  everywhere else), and what a blended multi-profile source does -- picks
+  one profile's whole rule set, or merges rule-by-rule.
+
+## 6. User-supplied words as a source language (M, mostly plumbing)
+
+Let `--examples-file` word lists participate in every dial above exactly
+like a curated reference profile, with explicit per-axis weighting across
+multiple simultaneous sources (e.g. 40% Korean sounds + 30% own words + 20%
+Korean groups + 20% random, and similarly for frequency).
+
+- The sparse-data confidence-scaling design (Design principles, above)
+  generalizes directly: a user word list is just another source with its
+  own (usually much smaller) observation counts per axis, scaled by the same
+  formula -- no separate code path needed.
+- What *is* new: multi-source blending weights as described above. Today
+  `reference_languages.match_profiles_weighted` already blends multiple
+  curated profiles by weight; this needs extending so a user word list is a
+  first-class weighted entry in that same blend, not a bolt-on alongside it.
+
+## 7. Romanization mapping strictness (S) -- done
+
+Decouple "how much of the spelling convention is copied from source" from
+the single global `strictness`.
+
+The mechanism already existed: `romanization_gen._rules_for_symbol`'s
+adoption roll, `rng.random() < _strict_weight(_REFERENCE_ORTHOGRAPHY_WEIGHT,
+strictness * weight_by_symbol.get(symbol, 1.0))`, decides per symbol whether
+to adopt a matched source profile's own curated spelling convention. It just
+needed its own parameter (`romanization_mapping_strictness`, now on
+`TraitProfile`) threaded through instead of sharing `strictness` with
+inventory selection, frequency bias, and cluster grading.
+
+**Implemented, plus the rng-isolation prerequisite the design principle
+above demands:** fresh generation's own romanization call now draws from
+its own independent `":romanization"` stream instead of the shared `rng`
+grammar/lexicon coining also draw from (closing the asymmetry with
+phonology's own pre-existing `":phonology"` stream). Verified directly, not
+assumed: the shared stream's own draw sequence is byte-identical across two
+generations differing only in this field. New `generator.
+regenerate_romanization` tweak entry point and `--romanization-strictness`
+CLI flag (see `docs/CLI.md` and `architecture/OVERVIEW.md` for the full
+writeup and measured numbers).
+
+**Residual limitation, found rather than assumed away, then fixed for the
+tweak path specifically.** `inflection_gen.resolve_collisions`/
+`derivation_gen.roll_derivation`/`paradigm_gen.roll_paradigms` all
+deliberately re-roll an inflectional affix when its *spelled* form collides
+with another one -- a pre-existing, intentional design (avoiding two
+affixes spelling alike), not a stream-position artifact, but it meant two
+*fresh* generations differing only in this dial weren't 100% guaranteed to
+keep the same grammar. Negligible at small vocabulary (measured: 0% effect
+at 80 words); real at large vocabulary (measured on `moorian-base`'s own
+512-word lexicon, with the pre-fix version of `regenerate_romanization`:
+68.2% identical romanization / 76.2% identical IPA between two
+romanization-only tweaks differing only in this dial). Still true of
+`generate_language` itself (comparing two independent fresh generations) --
+fully closing that would mean switching those three functions' collision
+check from spelled form to something romanization-independent, a separate,
+larger change, not scoped into this pass. But `generator.
+regenerate_romanization` -- the actual "tweak an *existing* saved language"
+entry point, the practical case that matters -- no longer goes through
+those three functions at all: it was rewritten to re-derive just the
+romanization scheme and respell the existing lexicon directly (the same
+shape `regenerate_orthography` already used), the same fix that also
+happens to close the `moorian-base` replay-divergence discovery below for
+this function specifically. Re-verified on the real `moorian-base`: grammar
+and lexicon IPA now 100% identical between two romanization-only tweaks,
+only spelling differs.
+
+## 8. Romanization as basis instead of IPA (L, not committed)
+
+**Goal:** let a language copy Latin orthography conventions (letter/cluster
+frequency) even when its underlying sounds diverge from the source --
+"I just want it to look like it's based on Latin spelling, I don't care if
+the sounds differ."
+
+**Status:** the cheaper approximation discussed (bias `RomanizationRule.
+weight` toward a target orthography's own letter-frequency statistics,
+without touching IPA at all) was explicitly rejected as a final solution,
+not merely shelved -- a true inversion of the IPA-first pipeline stays the
+actual goal.
+
+**Why deferred rather than scoped now:** a true inversion touches
+`phonology_gen`, `word_builder`, `lexicon_gen`, and `syllable_splice` (which
+builds on real donor *phonetic* syllables) -- closer to a second parallel
+generation pipeline than a feature add. Revisit after §1-§7 land: the new
+tag/strictness plumbing they introduce may make the inversion considerably
+cheaper to retrofit than scoping it cold today.

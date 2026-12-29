@@ -28,16 +28,22 @@ from conlang_generator.translation.translator import translate_to_conlang, trans
 # stream instead of sharing the single spec-seeded stream with
 # romanization/grammar/lexicon -- same "seed-shift from new content, not a
 # functional regression" pattern, this time from the phonology rng split
-# rather than new phoneme-pool content.)
-_NOM_ACC_SEED = 4
+# rather than new phoneme-pool content. Re-found again, seed=4 -> 30, after
+# romanization generation moved to its own independent
+# `random.Random(f"{seed}:romanization")` stream instead of sharing the
+# shared `rng` with grammar/lexicon -- same pattern once more, this time
+# from the romanization rng split (docs/ROADMAP.md section 7).)
+_NOM_ACC_SEED = 30
 
 # seed=7 (default traits): alignment=ergative_absolutive,
 # cases=("ergative", "absolutive"), word_order=SOV, has_overt_copula=True,
 # adjective_after_noun=False -- same "no coinage needed" property.
 # (Re-found from seed=283, same "Missing symbols still" batch and reason
 # as _NOM_ACC_SEED just above. Re-found again from seed=28 -> 7, same
-# phonology-rng-split reason as _NOM_ACC_SEED's own latest re-find.)
-_ERGATIVE_SEED = 7
+# phonology-rng-split reason as _NOM_ACC_SEED's own latest re-find.
+# Re-found again, seed=7 -> 149, same romanization-rng-split reason as
+# _NOM_ACC_SEED's own latest re-find.)
+_ERGATIVE_SEED = 149
 
 # seed=33 (default traits): has_articles=False, has_overt_copula=False,
 # cases=() -- the "none of these features exist" baseline, confirming

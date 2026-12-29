@@ -167,6 +167,56 @@ def test_generate_word_classes_adopts_frances_own_real_verb_classes_sometimes():
     assert hits > 0
 
 
+def test_fit_curated_class_remaps_a_symbol_absent_from_the_inventory():
+    # Real caught bug: Mongolian's own curated "citation form" class
+    # (mongolian.yaml) has a literal suffix of ``/x/`` -- but phonology
+    # selection is its own independent roll, so a run can easily end up
+    # with /ɣ/ (the voiced counterpart) instead and never draw /x/ at
+    # all. Adopting the curated suffix unchanged then attaches a phantom
+    # phoneme genuinely absent from the language's own declared
+    # inventory -- not describable in the pronunciation guide, and
+    # detectable directly from a saved word whose IPA contained a symbol
+    # with no consonant/vowel entry anywhere in `phonology.yaml`.
+    inventory = _inventory()  # only p, t, k, r, a, e, i -- no "x" at all
+    wc = WordClass(name="citation form", pos=PartOfSpeech.VERB, condition="vowel_harmony", suffix=("e", "x"), suffix_alt=("a", "x"))
+    fitted = word_class_gen._fit_curated_class(wc, inventory)
+    all_symbols = inventory.all_symbols()
+    for symbol in fitted.suffix + fitted.suffix_alt:
+        assert symbol in all_symbols
+    # "e"/"a" are already in the inventory and must pass through unchanged.
+    assert fitted.suffix[0] == "e"
+    assert fitted.suffix_alt[0] == "a"
+
+
+def test_fit_curated_class_is_a_no_op_when_every_symbol_is_already_present():
+    inventory = _inventory()
+    wc = WordClass(name="-ir verbs", pos=PartOfSpeech.VERB, prefix=("t",), suffix=("i", "r"))
+    fitted = word_class_gen._fit_curated_class(wc, inventory)
+    assert fitted == wc
+
+
+def test_generate_word_classes_mongolian_citation_form_never_carries_a_phantom_phoneme():
+    # End-to-end: across many seeds/inventories, a reference-adopted class
+    # from a matched profile (Mongolian's real citation-form suffix
+    # included) must never carry a symbol absent from the inventory it
+    # was actually generated against.
+    structure = SyllableStructure(max_onset=1, max_coda=1, vowel_harmony=True)
+    hits = 0
+    for seed in range(100):
+        rng = random.Random(seed)
+        inventory = _inventory()
+        spec = GenerationSpec(prompt="p", seed=seed, traits=TraitProfile(source_languages=("Mongolian",)))
+        classes, _ = word_class_gen.generate_word_classes(
+            rng, spec, inventory, structure, False, MorphologicalType.AGGLUTINATIVE
+        )
+        all_symbols = inventory.all_symbols()
+        for wc in classes:
+            hits += 1
+            for symbol in wc.prefix + wc.suffix + wc.suffix_alt:
+                assert symbol in all_symbols
+    assert hits > 0
+
+
 def test_generate_word_classes_invents_a_harmony_conditioned_class_when_structure_has_vowel_harmony():
     # A language with no source-language influence at all, but this run's
     # own independently-rolled `structure.vowel_harmony=True` -- the

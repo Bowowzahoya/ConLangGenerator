@@ -165,6 +165,12 @@ TRAIT_GLOSSARY: dict[str, BipolarTraitGloss] = {
         "positive": "Phonemic vowel-length contrasts -- a short and long version of a vowel count as different sounds.",
         "negative": "No length distinction at all.",
     },
+    "consonant_length_affinity": {
+        "kind": "bipolar",
+        "summary": "The consonant-side counterpart to vowel length -- how likely the language is to distinguish single and geminate (doubled/long) consonants as separate sounds.",
+        "positive": "Phonemic consonant gemination -- a single and doubled version of a consonant count as different sounds, and show up often once they do.",
+        "negative": "No gemination at all, or (short of that) rarer use of what gemination the language does have.",
+    },
     "word_length_preference": {
         "kind": "bipolar",
         "summary": "Whether this culture's words tend to be long and elaborate, or short and economical, independent of a source language's own real average.",
