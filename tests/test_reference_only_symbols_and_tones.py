@@ -333,7 +333,9 @@ def test_lexical_sandhi_reads_the_next_words_own_already_general_sandhied_tone()
 
 
 def test_a_strict_mandarin_run_takes_its_real_tones_neutral_tone_sandhi_and_retroflex_sounds():
-    traits = TraitProfile(source_languages=("Mandarin",), source_language_strictness=1.0)
+    traits = TraitProfile(
+        source_languages=("Mandarin",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+    )
     inventory, _, tone_system, _ = phonology_gen.generate_phonology(
         random.Random(3), GenerationSpec(prompt="p", seed=3, traits=traits)
     )

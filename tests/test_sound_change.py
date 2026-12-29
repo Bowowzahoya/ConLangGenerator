@@ -697,14 +697,21 @@ def test_evolution_keeps_the_richer_syllable_structure_fields():
     # excluded_onset_consonants (/ŋ/ is onset-illegal in Dutch).
     base = generate_language(
         "Dutch",
-        GenerationSpec(prompt="Dutch", seed=1, traits=TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0)),
+        GenerationSpec(
+            prompt="Dutch", seed=1,
+            traits=TraitProfile(
+                source_languages=("Dutch",), source_language_strictness=1.0, phoneme_frequency_strictness=1.0
+            ),
+        ),
         FakeLLMClient(),
     )
     before = base.syllable_structure
     assert before.onset_symbol_multipliers  # sanity: the base actually has these
     assert before.excluded_onset_consonants
     evolved = evolve_language(
-        "Evolved", base, 300, TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0), seed=1
+        "Evolved", base, 300,
+        TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0, phoneme_frequency_strictness=1.0),
+        seed=1,
     )
     after = evolved.syllable_structure
     assert after.onset_symbol_multipliers
@@ -976,13 +983,16 @@ def test_strictness_damps_but_never_forbids_ejective_gain_and_keeps_every_entry_
 def test_frequency_multipliers_drift_across_evolution_instead_of_freezing():
     base = generate_language(
         "Dutch",
-        GenerationSpec(prompt="Dutch", seed=1, traits=TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0)),
+        GenerationSpec(
+            prompt="Dutch", seed=1,
+            traits=TraitProfile(source_languages=("Dutch",), phoneme_frequency_strictness=1.0),
+        ),
         FakeLLMClient(),
     )
     before = dict(base.syllable_structure.onset_symbol_multipliers)
     assert before  # sanity: the base actually has multipliers to drift
     evolved = evolve_language(
-        "Evolved", base, 300, TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0), seed=1
+        "Evolved", base, 300, TraitProfile(source_languages=("Dutch",), phoneme_frequency_strictness=1.0), seed=1
     )
     after = dict(evolved.syllable_structure.onset_symbol_multipliers)
     shared = set(before) & set(after)

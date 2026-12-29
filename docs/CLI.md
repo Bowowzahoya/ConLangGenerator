@@ -246,6 +246,61 @@ can change too -- a direct content dependency, not a stream-position
 artifact (see `docs/ROADMAP.md` section 1's own design-principles note for
 the fuller finding, which turned out to generalize beyond this one dial).
 
+Two more dials, `--phoneme-inventory-strictness` and `--phoneme-frequency-
+strictness` (0.0-1.0 each), split roadmap section 1's "individual sounds"
+level out of the old, single `--strictness`: not the inventory's overall
+*size* (`--phoneme-size-strictness` above) but which specific symbols make
+it in, and how often each one gets used once it has. `--phoneme-inventory-
+strictness` governs the former -- an ungrouped symbol's own inclusion roll,
+an already-fired group's own per-member grading (e.g. which aspirated stops
+join once the aspirated series fires at all), and padding-to-the-floor's own
+palette preference -- while `--strictness` itself still alone decides
+whether a whole group (ejective/uvular/aspirated/etc.) fires *at all*, plus
+clusters, tone, and vowel-harmony/word-accent, all out of this section's own
+scope. `--phoneme-frequency-strictness` governs the latter: how closely
+each already-included symbol's own in-word sampling frequency (separately
+for onset/nucleus/coda) tracks the source's own measured per-symbol
+frequency, never touching which symbols are present.
+
+Verified directly on Korean (seed 1, `--strictness 0.0` held fixed so only
+the new dial moves): the organic draw includes "d" and "ʔ" (real Korean has
+neither -- one plain coronal stop /t/, no glottal stop) and omits the whole
+aspirated series; `--phoneme-inventory-strictness 1.0` drops "d"/"ʔ" and,
+once the aspirated group's own (unrelated, `--strictness`-gated) fire/no-
+fire roll comes up true, keeps only Korean's own curated aspirated members
+("kʰ"/"pʰ"/"tʰ"/"tʃʰ") while grading out non-Korean ones like "tsʰ"/"ʈʰ".
+Concretely, in one same-seed pair of otherwise-identical 60-word lexicons:
+
+```text
+water: loose /ŋitʼ/ "ngitt"   ->  strict /ŋitʰ/ "ngit"
+tree:  loose /pʼɔtʃʼ/ "ppoch'" ->  strict /pʰɛtʃʼ/ "pHech'"
+sleep: loose /likʼ/ "lik'"    ->  strict /hikʰ/ "hik"
+```
+
+`--phoneme-frequency-strictness`, checked with inventory membership held
+fixed (`--phoneme-inventory-strictness 1.0` on both runs, so only the
+sampling weights move): the inventory itself stayed identical, but across
+an 80-word lexicon the symbol counts shifted toward Korean's own measured
+tiers -- "a"/"i" (Korean's own very-common vowels) rose (25->42, 22->30)
+while "e"/"ɛ" (uncommon/rare) fell (11->4, 7->1):
+
+```bash
+conlang generate --prompt "a test language" --name korean-strict \
+  --seed 1 --source-language Korean --strictness 0.0 \
+  --phoneme-inventory-strictness 1.0 --phoneme-frequency-strictness 1.0 --llm fake
+```
+
+Both dials run inside phonology's own independent `":phonology"` rng stream
+and read nothing extra from the shared `rng` themselves, so neither ever
+shifts another draw's own *position* -- but that is the same narrower
+guarantee `--phoneme-size-strictness` above already has, not "grammar/
+lexicon never change": `--phoneme-inventory-strictness` can still change
+which symbols end up in the inventory, and grammar/lexicon content is built
+*from* that inventory. `--phoneme-frequency-strictness` never changes the
+inventory itself, but still biases which words the shared `rng` ends up
+coining, since that sampling-weight bias feeds the same word-building draws
+grammar/lexicon content depends on.
+
 `--example` takes `gloss=form` (IPA guessed from the spelling),
 `gloss=form|ipa` (explicit pronunciation), `gloss=form|ipa|pos` (also sets
 its part of speech -- one of `noun`, `verb`, `adjective`, `pronoun`,

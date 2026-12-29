@@ -432,7 +432,12 @@ def test_every_geminate_profile_bars_word_initial_geminates_only():
         profile = by_name[name]
         assert any(s.endswith("ː") for s in profile.restricted_initial_consonants), name
         assert not any(s.endswith("ː") for s in profile.restricted_onset_consonants), name  # no longer barred everywhere
-        spec = GenerationSpec(prompt="p", seed=2, traits=TraitProfile(source_languages=(name,), source_language_strictness=1.0))
+        spec = GenerationSpec(
+            prompt="p", seed=2,
+            traits=TraitProfile(
+                source_languages=(name,), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
+        )
         inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(2), spec)
         geminates = tuple(c.ipa for c in inventory.consonants if c.long)
         if not geminates:
@@ -466,7 +471,12 @@ def test_word_position_restrictions_keep_medial_only_sounds_off_the_edges():
     from conlang_generator.generation import phonology_gen, word_builder
 
     def words(name, seed=2, count=300):
-        spec = GenerationSpec(prompt="p", seed=seed, traits=TraitProfile(source_languages=(name,), source_language_strictness=1.0))
+        spec = GenerationSpec(
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=(name,), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
+        )
         inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         rng = random.Random(1)
         return inventory, structure, [word_builder.build_word(rng, inventory, structure, rng.choice((1, 2, 3))) for _ in range(count)]

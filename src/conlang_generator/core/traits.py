@@ -401,6 +401,52 @@ class TraitProfile(BaseModel, frozen=True):
     *fresh* generation today -- no ``regenerate_*`` tweak entry point
     exists for it yet (mirroring that same gap for ``source_language_
     strictness``)."""
+    phoneme_inventory_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """Level 3 of roadmap section 1's hierarchical strictness ("individual
+    sounds," ``docs/ROADMAP.md``) -- within the inventory, what fraction of
+    *individual* symbols are the matched ``source_languages``' own specific
+    curated symbol vs. random/other. ``0.0`` (the default): a no-op, same
+    behavior as today. ``1.0``: every ungrouped symbol roll
+    (``phonology_gen._reference_biased_rate`` -- stop/affricate pairs, the
+    glottal stop, nasals, fricatives, approximants, exotics, vowel extras)
+    and every already-fired group's own per-*member* grading
+    (``_strict_group_members``) hard-restricts to the source's own palette;
+    ``_ensure_floor``'s padding-to-the-floor preference and
+    ``_force_include``'s reference-only-symbol gate follow the same pull.
+    Gradeable in between, same ``biased_probability`` interpolation every
+    other strictness dial here reuses. Deliberately narrower than
+    ``source_language_strictness``'s own current role in fresh generation:
+    whether a whole *group* fires at all (``_group_reference_bias`` -- the
+    ejective/uvular/aspirated/etc. series) is level 2's own "tag-bucket
+    share" territory, not yet built, and stays on `source_language_
+    strictness` for now; cluster legality, coda-profile biasing, tone, and
+    vowel-harmony/word-accent clamps are language-wide or cluster-level
+    facts, out of §1 entirely, and also stay on `source_language_
+    strictness` unchanged. See ``phoneme_size_strictness``'s own docstring
+    for the caveat that applies here too: an independent rng stream (this
+    field draws from the same already-isolated ``":phonology"`` stream
+    every other phonology-only trait does) guarantees no extra draws, not
+    that grammar/lexicon content stays unchanged -- whenever this dial
+    actually changes which symbols end up in the inventory, grammar and
+    lexicon, built *from* that inventory, can change too. Not in
+    ``GRADED_TRAIT_FIELDS``; its own dedicated CLI flag
+    (``--phoneme-inventory-strictness``); fresh-generation only, same gap
+    as `source_language_strictness`/`phoneme_size_strictness`."""
+    phoneme_frequency_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """The companion to ``phoneme_inventory_strictness`` -- not whether a
+    symbol is *in* the inventory, but how closely its own in-word sampling
+    *frequency*, once it's in, tracks the matched ``source_languages``' own
+    measured per-symbol frequency (separately for onset/nucleus/coda
+    position). Feeds ``phonology_gen._resolve_position_multipliers``
+    directly -- see that function's own docstring for the exact mechanics
+    (a sampling-weight multiplier, linearly interpolated from ``1.0`` at
+    ``0.0`` toward the matched profile's own tiered weight at ``1.0``, not
+    a probability). ``0.0`` (the default): a no-op, every symbol keeps its
+    plain global-pool ``prevalence``, same as today. Same scope and
+    byte-identity caveats as ``phoneme_inventory_strictness``'s own
+    docstring (not in ``GRADED_TRAIT_FIELDS``, its own dedicated
+    ``--phoneme-frequency-strictness`` flag, fresh-generation only, no
+    guarantee of unchanged grammar/lexicon beyond "no extra draws")."""
     romanization_mapping_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
     """The separate dial for *spelling* (``source_language_strictness`` above
     only governs which sounds/phonology/grammar are allowed, not how they get

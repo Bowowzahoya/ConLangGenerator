@@ -325,6 +325,22 @@ def generate(
         "source's own size exactly. Independent of --strictness, which governs which sounds are allowed, not how "
         "many. Only meaningful with --source-language.",
     ),
+    phoneme_inventory_strictness: float = typer.Option(
+        None, "--phoneme-inventory-strictness",
+        help="A separate --strictness-shaped dial (0.0-1.0) for individual-symbol inventory membership only: how "
+        "often an ungrouped symbol roll, an already-fired group's own per-member grading, and padding-to-the-floor "
+        "all restrict to --source-language's own curated palette. 0 (default) leaves membership to today's "
+        "existing draw. Deliberately narrower than --strictness, which still alone governs whether a whole group "
+        "(ejective/uvular/aspirated/etc.) fires at all, plus clusters, tone, and vowel-harmony/word-accent. Only "
+        "meaningful with --source-language.",
+    ),
+    phoneme_frequency_strictness: float = typer.Option(
+        None, "--phoneme-frequency-strictness",
+        help="The companion to --phoneme-inventory-strictness: not whether a symbol is in the inventory, but how "
+        "closely its own in-word sampling frequency (separately for onset/nucleus/coda) tracks --source-language's "
+        "own measured per-symbol frequency. 0 (default) leaves every symbol at its plain global-pool prevalence. "
+        "Only meaningful with --source-language.",
+    ),
     trait: list[str] = typer.Option(
         [], "--trait",
         help="Directly set one graded worldbuilding trait: 'NAME=VALUE', VALUE from -1.0 (evidence for the trait's "
@@ -677,6 +693,10 @@ def generate(
         traits = traits.model_copy(update={"romanization_mapping_strictness": romanization_strictness})
     if phoneme_size_strictness is not None:
         traits = traits.model_copy(update={"phoneme_size_strictness": phoneme_size_strictness})
+    if phoneme_inventory_strictness is not None:
+        traits = traits.model_copy(update={"phoneme_inventory_strictness": phoneme_inventory_strictness})
+    if phoneme_frequency_strictness is not None:
+        traits = traits.model_copy(update={"phoneme_frequency_strictness": phoneme_frequency_strictness})
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
     if syllable_splice_rate is not None:

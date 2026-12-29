@@ -389,7 +389,10 @@ def test_full_strictness_inventory_is_a_subset_of_the_source_languages_own_symbo
     allowed = _GERMAN.symbols()
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("German",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("German",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         got = set(inventory.consonant_symbols()) | set(inventory.vowel_symbols())
@@ -445,7 +448,11 @@ def test_full_strictness_with_two_source_languages_draws_from_their_combined_pal
     for seed in range(60):
         spec = GenerationSpec(
             prompt="p", seed=seed,
-            traits=TraitProfile(source_languages=("English", "German"), source_language_strictness=1.0),
+            traits=TraitProfile(
+                source_languages=("English", "German"),
+                source_language_strictness=1.0,
+                phoneme_inventory_strictness=1.0,
+            ),
         )
         inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         got = set(inventory.consonant_symbols()) | set(inventory.vowel_symbols())
@@ -456,16 +463,19 @@ def test_full_strictness_with_two_source_languages_draws_from_their_combined_pal
     assert saw_english_only
 
 
-def test_source_language_strictness_gradient_is_monotonic():
+def test_phoneme_inventory_strictness_gradient_is_monotonic():
     # Fraction of generated symbols falling outside German's own set
-    # should strictly decrease as strictness rises from 0.0 (today's soft
-    # bias) through 0.5 to 1.0 (hard restriction).
+    # should strictly decrease as this dial rises from 0.0 (today's soft
+    # bias) through 0.5 to 1.0 (hard restriction) -- individual-symbol
+    # inventory membership is `phoneme_inventory_strictness`'s own role
+    # now (roadmap section 1, level 3), not `source_language_strictness`'s
+    # (held at its default 0.0 throughout, to isolate this dial alone).
     def _off_reference_fraction(strictness: float) -> float:
         off = total = 0
         for seed in range(60):
             spec = GenerationSpec(
                 prompt="p", seed=seed,
-                traits=TraitProfile(source_languages=("German",), source_language_strictness=strictness),
+                traits=TraitProfile(source_languages=("German",), phoneme_inventory_strictness=strictness),
             )
             inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
             got = set(inventory.consonant_symbols()) | set(inventory.vowel_symbols())
@@ -495,7 +505,10 @@ def _coda_legal(structure, symbol: str) -> bool:
 def test_full_strictness_never_admits_englishs_restricted_onset_consonants():
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("English",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("English",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         assert "ŋ" in structure.excluded_onset_consonants
@@ -506,7 +519,10 @@ def test_full_strictness_never_admits_englishs_restricted_onset_consonants():
 def test_full_strictness_never_admits_a_restricted_coda_consonant():
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("English",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("English",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         assert not _coda_legal(structure, "j")
@@ -514,7 +530,10 @@ def test_full_strictness_never_admits_a_restricted_coda_consonant():
 
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("German",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("German",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         assert not _coda_legal(structure, "j")
@@ -526,7 +545,10 @@ def test_full_strictness_french_restricts_w_coda_but_not_j():
     saw_j_allowed = False
     for seed in range(60):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("French",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("French",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         assert not _coda_legal(structure, "w")
@@ -628,7 +650,10 @@ def test_full_strictness_never_admits_frenchs_w_plus_unattested_vowel():
     # all with nothing to stop it.
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("French",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("French",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         for vowel in ("o", "u", "y", "ø", "œ", "ɔ", "e", "ə", "ɑ"):
@@ -955,7 +980,10 @@ def _nucleus_coda_pair_legal(structure, nucleus: str, coda: str) -> bool:
 def test_full_strictness_never_admits_englishs_tense_vowel_plus_ŋ():
     for seed in range(40):
         spec = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("English",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(
+                source_languages=("English",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+            ),
         )
         _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
         for vowel in ("i", "e", "u", "o", "ə", "ai", "au", "ɔi", "ei"):
@@ -1447,7 +1475,8 @@ def test_full_strictness_dutch_x_rises_in_coda_but_not_onset():
             prompt="p", seed=seed, traits=TraitProfile(source_languages=("Dutch",), source_language_strictness=0.0)
         )
         spec1 = GenerationSpec(
-            prompt="p", seed=seed, traits=TraitProfile(source_languages=("Dutch",), source_language_strictness=1.0)
+            prompt="p", seed=seed,
+            traits=TraitProfile(source_languages=("Dutch",), phoneme_frequency_strictness=1.0),
         )
         inv0, structure0, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec0)
         inv1, structure1, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec1)

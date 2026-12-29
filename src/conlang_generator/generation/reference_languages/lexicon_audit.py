@@ -98,7 +98,21 @@ def profile_structure(name: str) -> SyllableStructure:
     module docstring)."""
     profile = next(p for p in REFERENCE_LANGUAGES if p.name == name)
     spec = GenerationSpec(
-        prompt="audit", seed=0, traits=TraitProfile(source_languages=(name,), source_language_strictness=1.0)
+        prompt="audit", seed=0,
+        traits=TraitProfile(
+            source_languages=(name,),
+            source_language_strictness=1.0,
+            # roadmap section 1, level 3 split the old source_language_
+            # strictness's own role in individual-symbol inventory
+            # membership and frequency-multiplier resolution out into
+            # these two dedicated fields -- this audit still wants the
+            # most profile-accurate structure possible, so it keeps all
+            # three at full strictness rather than silently losing
+            # behavior it used to get from source_language_strictness
+            # alone.
+            phoneme_inventory_strictness=1.0,
+            phoneme_frequency_strictness=1.0,
+        ),
     )
     _, structure, _, _ = phonology_gen.generate_phonology(random.Random(0), spec)
     updates: dict = {}

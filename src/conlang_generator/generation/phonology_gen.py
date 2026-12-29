@@ -1221,6 +1221,7 @@ def _select_consonants(
     weighted_profiles: WeightedProfiles,
     strictness: float = 0.0,
     must_include: frozenset[str] = frozenset(),
+    phoneme_inventory_strictness: float = 0.0,
 ) -> list[Consonant]:
     traits = spec.traits
     consonants: list[Consonant] = []
@@ -1231,14 +1232,14 @@ def _select_consonants(
             if voiceless.ipa == "tʃ"
             else voiceless.prevalence
         )
-        voiceless_rate = _reference_biased_rate(voiceless_rate, voiceless.ipa, reference_weights, strictness)
+        voiceless_rate = _reference_biased_rate(voiceless_rate, voiceless.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < voiceless_rate:
             consonants.append(voiceless)
-            voiced_rate = _reference_biased_rate(voiced.prevalence, voiced.ipa, reference_weights, strictness)
+            voiced_rate = _reference_biased_rate(voiced.prevalence, voiced.ipa, reference_weights, phoneme_inventory_strictness)
             if rng.random() < voiced_rate:
                 consonants.append(voiced)
 
-    glottal_rate = _reference_biased_rate(_GLOTTAL_STOP.prevalence, _GLOTTAL_STOP.ipa, reference_weights, strictness)
+    glottal_rate = _reference_biased_rate(_GLOTTAL_STOP.prevalence, _GLOTTAL_STOP.ipa, reference_weights, phoneme_inventory_strictness)
     if rng.random() < glottal_rate:
         consonants.append(_GLOTTAL_STOP)
 
@@ -1247,26 +1248,26 @@ def _select_consonants(
         ejective_probability, tuple(e.ipa for e in _EJECTIVES), weighted_profiles, strictness
     )
     if rng.random() < ejective_probability:
-        consonants.extend(_strict_group_members(rng, _EJECTIVES, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _EJECTIVES, reference_weights, phoneme_inventory_strictness))
 
     uvular_probability = biased_probability(_UVULAR_GROUP_BASE_RATE, traits.isolation)
     uvular_probability = _group_reference_bias(
         uvular_probability, tuple(u.ipa for u in _UVULAR_GROUP), weighted_profiles, strictness
     )
     if rng.random() < uvular_probability:
-        consonants.extend(_strict_group_members(rng, _UVULAR_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _UVULAR_GROUP, reference_weights, phoneme_inventory_strictness))
 
     aspirated_probability = _group_reference_bias(
         _ASPIRATED_GROUP_BASE_RATE, tuple(c.ipa for c in _ASPIRATED_GROUP), weighted_profiles, strictness
     )
     if rng.random() < aspirated_probability:
-        consonants.extend(_strict_group_members(rng, _ASPIRATED_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _ASPIRATED_GROUP, reference_weights, phoneme_inventory_strictness))
 
     pharyngealized_probability = _group_reference_bias(
         _PHARYNGEALIZED_GROUP_BASE_RATE, tuple(c.ipa for c in _PHARYNGEALIZED_GROUP), weighted_profiles, strictness
     )
     if rng.random() < pharyngealized_probability:
-        consonants.extend(_strict_group_members(rng, _PHARYNGEALIZED_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _PHARYNGEALIZED_GROUP, reference_weights, phoneme_inventory_strictness))
 
     geminate_probability = biased_probability(_GEMINATE_GROUP_BASE_RATE, traits.consonant_length_affinity)
     geminate_probability = _group_reference_bias(
@@ -1281,20 +1282,20 @@ def _select_consonants(
         # trait (or the reference bias) pushed for or against it.
         consonants.extend(
             member.model_copy(update={"prevalence": geminate_probability})
-            for member in _strict_group_members(rng, _GEMINATE_GROUP, reference_weights, strictness)
+            for member in _strict_group_members(rng, _GEMINATE_GROUP, reference_weights, phoneme_inventory_strictness)
         )
 
     palatalized_probability = _group_reference_bias(
         _PALATALIZED_GROUP_BASE_RATE, tuple(c.ipa for c in _PALATALIZED_GROUP), weighted_profiles, strictness
     )
     if rng.random() < palatalized_probability:
-        consonants.extend(_strict_group_members(rng, _PALATALIZED_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _PALATALIZED_GROUP, reference_weights, phoneme_inventory_strictness))
 
     alveolo_palatal_probability = _group_reference_bias(
         _ALVEOLO_PALATAL_GROUP_BASE_RATE, tuple(c.ipa for c in _ALVEOLO_PALATAL_GROUP), weighted_profiles, strictness
     )
     if rng.random() < alveolo_palatal_probability:
-        consonants.extend(_strict_group_members(rng, _ALVEOLO_PALATAL_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _ALVEOLO_PALATAL_GROUP, reference_weights, phoneme_inventory_strictness))
 
     # consonant_richness is this project's own "how large/elaborate is the
     # whole optional tier" dial -- applied uniformly to all four loops
@@ -1309,7 +1310,7 @@ def _select_consonants(
     for nasal in _NASAL_POOL:
         rate = biased_probability(nasal.prevalence, -traits.aesthetic_harshness) if nasal is _ng else nasal.prevalence
         rate = biased_probability(rate, traits.consonant_richness)
-        rate = _reference_biased_rate(rate, nasal.ipa, reference_weights, strictness)
+        rate = _reference_biased_rate(rate, nasal.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < rate:
             consonants.append(nasal)
 
@@ -1322,19 +1323,19 @@ def _select_consonants(
         # way aesthetic_harshness's own which-ones bias already coexists
         # with both.
         rate = biased_probability(rate, traits.fricative_density)
-        rate = _reference_biased_rate(rate, fricative.ipa, reference_weights, strictness)
+        rate = _reference_biased_rate(rate, fricative.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < rate:
             consonants.append(fricative)
 
     for approximant in _APPROXIMANT_POOL:
         rate = biased_probability(approximant.prevalence, traits.consonant_richness)
-        rate = _reference_biased_rate(rate, approximant.ipa, reference_weights, strictness)
+        rate = _reference_biased_rate(rate, approximant.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < rate:
             consonants.append(approximant)
 
     for exotic in _EXOTIC_POOL:
         rate = biased_probability(exotic.prevalence, traits.consonant_richness)
-        rate = _reference_biased_rate(rate, exotic.ipa, reference_weights, strictness)
+        rate = _reference_biased_rate(rate, exotic.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < rate:
             consonants.append(exotic)
 
@@ -1342,22 +1343,25 @@ def _select_consonants(
         _BREATHY_GROUP_BASE_RATE, tuple(c.ipa for c in _BREATHY_GROUP), weighted_profiles, strictness
     )
     if rng.random() < breathy_probability:
-        consonants.extend(_strict_group_members(rng, _BREATHY_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _BREATHY_GROUP, reference_weights, phoneme_inventory_strictness))
 
     pre_aspirated_probability = _group_reference_bias(
         _PRE_ASPIRATED_GROUP_BASE_RATE, tuple(c.ipa for c in _PRE_ASPIRATED_GROUP), weighted_profiles, strictness
     )
     if rng.random() < pre_aspirated_probability:
-        consonants.extend(_strict_group_members(rng, _PRE_ASPIRATED_GROUP, reference_weights, strictness))
+        consonants.extend(_strict_group_members(rng, _PRE_ASPIRATED_GROUP, reference_weights, phoneme_inventory_strictness))
 
     # Reference-only symbols (never drawn) join a source-language-strict
     # inventory deterministically -- no rng -- when the matched profiles back
     # them strongly enough.
     reference_only = frozenset(
-        c.ipa for c in _REFERENCE_ONLY_CONSONANTS if reference_weights.get(c.ipa, 0.0) * strictness >= 0.5
+        c.ipa for c in _REFERENCE_ONLY_CONSONANTS
+        if reference_weights.get(c.ipa, 0.0) * phoneme_inventory_strictness >= 0.5
     )
     consonants = _force_include(consonants, ALL_CONSONANTS, must_include | reference_only)
-    consonants = _ensure_floor(rng, consonants, _DRAWN_CONSONANTS, _MIN_CONSONANTS, frozenset(reference_weights), strictness)
+    consonants = _ensure_floor(
+        rng, consonants, _DRAWN_CONSONANTS, _MIN_CONSONANTS, frozenset(reference_weights), phoneme_inventory_strictness
+    )
     return _apply_phoneme_size_strictness(
         consonants,
         _DRAWN_CONSONANTS,
@@ -1379,8 +1383,9 @@ def _select_vowels(
     vowel_length_affinity: float = 0.0,
     weighted_profiles: WeightedProfiles = (),
     phoneme_size_strictness: float = 0.0,
+    phoneme_inventory_strictness: float = 0.0,
 ) -> list[Vowel]:
-    vowels = list(_strict_group_members(rng, _VOWEL_ANCHORS, reference_weights, strictness))
+    vowels = list(_strict_group_members(rng, _VOWEL_ANCHORS, reference_weights, phoneme_inventory_strictness))
     # vowel_richness is the broad "how large is the optional tier" dial,
     # applied to every _VOWEL_EXTRAS member -- deliberately not to
     # _VOWEL_ANCHORS above (the near-universal baseline every language
@@ -1395,7 +1400,7 @@ def _select_vowels(
             rate = biased_probability(rate, nasality)
         if extra.long:
             rate = biased_probability(rate, vowel_length_affinity)
-        rate = _reference_biased_rate(rate, extra.ipa, reference_weights, strictness)
+        rate = _reference_biased_rate(rate, extra.ipa, reference_weights, phoneme_inventory_strictness)
         if rng.random() < rate:
             # For a long vowel specifically, this already-computed rate
             # also becomes its own stored `prevalence` -- see
@@ -1408,10 +1413,13 @@ def _select_vowels(
             # concern.
             vowels.append(extra.model_copy(update={"prevalence": rate}) if extra.long else extra)
     reference_only = frozenset(
-        v.ipa for v in _REFERENCE_ONLY_VOWELS if reference_weights.get(v.ipa, 0.0) * strictness >= 0.5
+        v.ipa for v in _REFERENCE_ONLY_VOWELS
+        if reference_weights.get(v.ipa, 0.0) * phoneme_inventory_strictness >= 0.5
     )
     vowels = _force_include(vowels, ALL_VOWELS, must_include | reference_only)
-    vowels = _ensure_floor(rng, vowels, _DRAWN_VOWELS, _MIN_VOWELS, frozenset(reference_weights), strictness)
+    vowels = _ensure_floor(
+        rng, vowels, _DRAWN_VOWELS, _MIN_VOWELS, frozenset(reference_weights), phoneme_inventory_strictness
+    )
     return _apply_phoneme_size_strictness(
         vowels,
         _DRAWN_VOWELS,
@@ -1810,6 +1818,8 @@ def generate_phonology(
         for symbol in profile.symbols():
             reference_weights[symbol] = min(1.0, reference_weights.get(symbol, 0.0) + weight)
     strictness = traits.source_language_strictness if reference_profiles else 0.0
+    phoneme_inventory_strictness = traits.phoneme_inventory_strictness if reference_profiles else 0.0
+    phoneme_frequency_strictness = traits.phoneme_frequency_strictness if reference_profiles else 0.0
 
     seed_ipa_text = "".join(example.ipa or "" for example in spec.seed_examples)
     seed_tokenizer_pool = _seed_tokenizer_pool(consonant_symbol_pool, vowel_symbol_pool, reference_profiles)
@@ -1818,7 +1828,10 @@ def generate_phonology(
     must_include_vowels = frozenset(t for t in seed_tokens if t in vowel_symbol_pool)
 
     consonants = tuple(
-        _select_consonants(rng, spec, reference_weights, weighted_profiles, strictness, must_include_consonants)
+        _select_consonants(
+            rng, spec, reference_weights, weighted_profiles, strictness, must_include_consonants,
+            phoneme_inventory_strictness=phoneme_inventory_strictness,
+        )
     )
     vowels = tuple(
         _select_vowels(
@@ -1826,6 +1839,7 @@ def generate_phonology(
             vowel_richness=traits.vowel_richness, nasality=traits.nasality,
             vowel_length_affinity=traits.vowel_length_affinity,
             weighted_profiles=weighted_profiles, phoneme_size_strictness=traits.phoneme_size_strictness,
+            phoneme_inventory_strictness=phoneme_inventory_strictness,
         )
     )
     inventory = PhonemeInventory(consonants=consonants, vowels=vowels)
@@ -2030,13 +2044,13 @@ def generate_phonology(
         else tuple(c for c in consonant_symbols if c not in excluded_coda_consonants)
     )
     onset_symbol_multipliers = _resolve_position_multipliers(
-        onset_legal_symbols, weighted_profiles, strictness, "onset_frequency_tiers"
+        onset_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "onset_frequency_tiers"
     )
     nucleus_symbol_multipliers = _resolve_position_multipliers(
-        vowel_symbols_for_pairs, weighted_profiles, strictness, "nucleus_frequency_tiers"
+        vowel_symbols_for_pairs, weighted_profiles, phoneme_frequency_strictness, "nucleus_frequency_tiers"
     )
     coda_symbol_multipliers = _resolve_position_multipliers(
-        coda_legal_symbols, weighted_profiles, strictness, "coda_frequency_tiers"
+        coda_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "coda_frequency_tiers"
     )
 
     final_only = tuple(

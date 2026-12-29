@@ -183,7 +183,7 @@ state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
 
 ---
 
-## 1. Single sounds, hierarchical generation (L, level 1 done)
+## 1. Single sounds, hierarchical generation (L, levels 1 and 3 done)
 
 Replace the single global `source_language_strictness` with an explicit,
 independent dial at each grain, so "how much is copied from source" stops
@@ -220,13 +220,48 @@ silently meaning five different things depending on which code path reads it.
      confidence-scaled. Modelled separately per onset/nucleus/coda position,
      reusing the existing per-position multiplier machinery in
      `_resolve_position_multipliers`.
-3. **Individual sounds.**
-   - `phoneme_inventory_strictness`: within whatever a level-2 tag bucket
-     allows, what fraction of slots are the source's own specific curated
-     symbol vs. random/other-source within the same bucket.
-   - `phoneme_frequency_strictness`: how closely each symbol's own frequency
-     tracks the source's measured per-symbol frequency, confidence-scaled,
-     again modelled separately per onset/nucleus/coda.
+3. **Individual sounds -- done.** Implemented standalone against today's
+   architecture (level 2 doesn't exist yet, so "within whatever a level-2 tag
+   bucket allows" isn't literal yet -- that composition becomes level 2's own
+   job once it lands).
+   - `phoneme_inventory_strictness`: which individual symbols join the
+     inventory. Takes over the existing per-symbol mechanism's own role from
+     `source_language_strictness` -- every ungrouped roll
+     (`phonology_gen._reference_biased_rate`: stop/affricate pairs, the
+     glottal stop, nasals, fricatives, approximants, exotics, vowel extras),
+     an already-fired group's own per-*member* grading
+     (`_strict_group_members`), `_ensure_floor`'s padding-preference ranking,
+     and `_force_include`'s reference-only-symbol gate. Deliberately
+     *excludes* whether a whole group fires at all (`_group_reference_bias`
+     -- level 2's own "tag-bucket share" territory, not yet built) and
+     everything cluster/tone/vowel-harmony/word-accent-level, both of which
+     stay on `source_language_strictness` unchanged.
+   - `phoneme_frequency_strictness`: how closely each already-included
+     symbol's own in-word frequency tracks the source's measured per-symbol
+     frequency, modelled separately per onset/nucleus/coda. Takes over
+     `generate_phonology`'s own three `_resolve_position_multipliers` calls,
+     switched from `source_language_strictness` to this dedicated field.
+
+   Verified on Korean (seed 1, `source_language_strictness=0.0` held fixed
+   to isolate the new field): the organic draw includes "d"/"ʔ" (real Korean
+   has neither); `phoneme_inventory_strictness=1.0` excludes them, and grades
+   an already-fired aspirated group down to exactly Korean's own curated
+   members ("kʰ"/"pʰ"/"tʰ"/"tʃʰ"), dropping non-Korean ones like "tsʰ"/"ʈʰ"
+   the loose draw had included. For `phoneme_frequency_strictness`, checked
+   with the inventory itself held identical (`phoneme_inventory_strictness=
+   1.0` on both runs): an 80-word lexicon's own symbol counts shifted toward
+   Korean's own measured tiers at full strictness -- very-common "a"/"i" rose
+   (25->42, 22->30), uncommon/rare "e"/"ɛ" fell (11->4, 7->1). Same narrower
+   "no extra draws" guarantee level 1 found, not "grammar/lexicon never
+   change" -- see the Design principles section above's own bullet on this.
+   Retiring part of `source_language_strictness`'s old role broke several
+   pre-existing tests (and one production helper,
+   `lexicon_audit.profile_structure`) that had baked in the old assumption
+   that `source_language_strictness=1.0` alone produced both a tightly
+   source-curated inventory and fully source-biased frequency multipliers --
+   fixed by adding the appropriate new field(s) to each, the same kind of
+   fallout section 7's own romanization rng-stream split had. See
+   `architecture/OVERVIEW.md`'s own entry for the full list.
 
 Sonority-sequencing exceptions need no separate dial -- they're already
 inherited through level 3's cluster cascade (§2) via the existing

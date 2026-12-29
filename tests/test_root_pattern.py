@@ -261,7 +261,10 @@ def test_forced_templatic_word_for_french_never_puts_w_before_a_rounded_vowel():
     from conlang_generator.generation import phonology_gen
 
     spec = GenerationSpec(
-        prompt="p", seed=1, traits=TraitProfile(source_languages=("French",), source_language_strictness=1.0)
+        prompt="p", seed=1,
+        traits=TraitProfile(
+            source_languages=("French",), source_language_strictness=1.0, phoneme_inventory_strictness=1.0
+        ),
     )
     inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
     assert ("w", "o") in structure.excluded_onset_nucleus_pairs  # sanity: this run's structure really is restricted

@@ -10499,7 +10499,56 @@ reading code or one-off ad hoc scripts.
   directions (unchanged-inventory byte-identity, and changed-inventory content divergence) live in
   `tests/test_phoneme_size_strictness.py`.
 
-  Roadmap section 1's own entry stays open (not marked done) -- levels 2 (tag-bucket share, needs new tag
-  machinery) and 3 (individual-symbol strictness, mostly renaming/splitting the existing per-symbol
-  mechanism `source_language_strictness` still drives) are deliberately out of scope for this pass, each its
-  own follow-up plan.
+  Roadmap section 1's own entry stays open (not marked done) -- level 2 (tag-bucket share, needs new tag
+  machinery) is deliberately out of scope for this pass, its own follow-up plan.
+
+  **Roadmap section 1, level 3 (`phoneme_inventory_strictness`/`phoneme_frequency_strictness`) -- done.**
+  Split the existing per-symbol mechanism -- previously entirely driven by the single
+  `source_language_strictness` -- into two dedicated `TraitProfile` fields (`core/traits.py`), each
+  `0.0` (no-op) to `1.0`. `phoneme_inventory_strictness` takes over *which individual symbols* join the
+  inventory: every `phonology_gen._reference_biased_rate` call inside `_select_consonants`/`_select_vowels`
+  (the ungrouped stop/affricate-pair, glottal-stop, nasal, fricative, approximant, exotic, and vowel-extra
+  rolls), every already-fired group's own `_strict_group_members` per-member grading, `_ensure_floor`'s own
+  reference-palette-preference ranking, and `_force_include`'s reference-only-symbol gate all switched their
+  last argument from the old shared `strictness` to this new field. Deliberately narrower than
+  `source_language_strictness`'s own former role, though: `_group_reference_bias` -- whether a whole group
+  (ejective/uvular/aspirated/pharyngealized/geminate/palatalized/alveolo-palatal/breathy/pre-aspirated) fires
+  *at all* -- stays on `source_language_strictness` unchanged, since that is level 2's own "tag-bucket share"
+  territory, not yet built; cluster/pair-restriction resolution, coda-profile biasing, coda-devoicing/vowel-
+  harmony/tonal/word-accent clamps, and tone sandhi also stay on `source_language_strictness`, since none of
+  those are "individual sounds." `phoneme_frequency_strictness` takes over the companion mechanism, in-word
+  sampling *frequency* once a symbol is already included: `generate_phonology`'s own three
+  `_resolve_position_multipliers` calls (onset/nucleus/coda) switched from `strictness` to this field.
+
+  Several pre-existing tests (and one production helper, `lexicon_audit.profile_structure`, which builds the
+  "most profile-accurate structure possible" for the curated-lexicon audit) had baked in the old assumption
+  that `source_language_strictness=1.0` alone produced a tightly source-curated inventory and fully source-
+  biased frequency multipliers -- a direct, anticipated consequence of retiring part of that field's old
+  role, the same category of fallout section 7's own romanization rng-stream split had (34 re-pinned
+  fixtures). Fixed by adding the appropriate new field(s) to each: `phoneme_inventory_strictness=1.0` to
+  every test/helper whose own assertion depends on a specific source-curated symbol actually being in the
+  generated inventory (including `profile_structure` itself, so the audit's own "most accurate" structure
+  keeps its intended meaning across the split), `phoneme_frequency_strictness=1.0` to the two multiplier-
+  specific tests, and renamed `test_source_language_strictness_gradient_is_monotonic` to
+  `test_phoneme_inventory_strictness_gradient_is_monotonic` (its own gradient claim -- "0 off-reference
+  symbols at full strictness" -- is this new field's property now, not `source_language_strictness`'s).
+
+  Verified directly on Korean (seed 1, `source_language_strictness` held at `0.0` to isolate the new field):
+  the organic draw includes "d"/"ʔ" (real Korean has neither) and, once the (unrelated, still
+  `source_language_strictness`-gated) aspirated group's own fire roll comes up true, admits non-Korean
+  aspirated members like "tsʰ"/"ʈʰ" alongside Korean's own curated "kʰ"/"pʰ"/"tʰ"/"tʃʰ";
+  `phoneme_inventory_strictness=1.0` excludes "d"/"ʔ" and grades the fired aspirated group down to exactly
+  Korean's own curated members. For `phoneme_frequency_strictness`, checked with
+  `phoneme_inventory_strictness=1.0` held fixed on both runs (so the inventory itself stays identical): an
+  80-word lexicon's own symbol counts shifted toward Korean's own measured tiers at full strictness --
+  very-common vowels "a"/"i" rose (25->42, 22->30), uncommon/rare "e"/"ɛ" fell (11->4, 7->1) -- confirmed at
+  the `phonology_gen._resolve_position_multipliers` function level too (a "very_common"-tiered symbol's own
+  multiplier moves from `1.0` toward `2.0`, a "rare"-tiered one toward `0.15`, linearly interpolated by this
+  field, matching `_FREQUENCY_TIER_WEIGHTS`). Same narrower "no extra draws" guarantee as level 1's own
+  finding, not "grammar/lexicon never change": `phoneme_inventory_strictness` can still change inventory
+  membership (grammar/lexicon built from it can change too); `phoneme_frequency_strictness` never changes
+  the inventory itself, but still biases the shared `rng`'s own word-building draws, so lexicon content can
+  still differ even though the inventory stays byte-identical. New `--phoneme-inventory-strictness`/
+  `--phoneme-frequency-strictness` CLI flags, fresh-generation only (no `regenerate_*` entry point, same
+  gap as every other strictness dial here). Tests in `tests/test_phoneme_inventory_strictness.py` and
+  `tests/test_phoneme_frequency_strictness.py`.
