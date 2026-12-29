@@ -61,6 +61,22 @@ class Consonant(BaseModel, frozen=True):
     phonemically voiced *and* breathy simultaneously, a 4th member
     alongside plain voiceless/voiceless-aspirated/plain-voiced stops,
     not a variant of ``voiced`` or ``aspirated`` alone."""
+    click: bool = False
+    """A click consonant (Khoisan/Nguni-style, e.g. ``"ǀ"``/``"ŋǂʰ"``) --
+    previously identifiable only by literal character membership in
+    ``CLICK_CHARACTERS`` below, not a queryable field like
+    ``ejective``/``aspirated``/``breathy``. Added so
+    ``generation.phonology_gen``'s marked-feature machinery (roadmap
+    section 1, level 2: ``TraitProfile.phoneme_character_inventory_
+    strictness``) can treat "does this language have clicks at all" the
+    same uniform way it treats every other marked feature, without
+    special-casing character membership. Every click symbol in
+    ``phonology_gen._EXOTIC_POOL`` sets this explicitly; nothing else
+    needs to (``CLICK_CHARACTERS``-based character detection, used by
+    ``speech/articulation.py``/``speech/phoneme_coverage.py``, is
+    unaffected and stays the source of truth there -- this field doesn't
+    replace it, just adds a second, tag-queryable way to ask the same
+    question for generation-time marked-feature logic)."""
     prevalence: float = 0.5
     """Rough cross-linguistic commonness, ~0-1. Reused two ways: as this
     symbol's inclusion probability when a language's inventory is built

@@ -301,6 +301,60 @@ inventory itself, but still biases which words the shared `rng` ends up
 coining, since that sampling-weight bias feeds the same word-building draws
 grammar/lexicon content depends on.
 
+`--phoneme-character-inventory-strictness` (0.0-1.0) is roadmap section 1's
+"group share" level -- the type-level half only; its token-level companion
+(how closely the *share* devoted to a tag bucket matches the source's own
+measured share) isn't built yet. Not whether a symbol is in the inventory
+(the two dials above) but whether the inventory's own presence/absence of
+each *marked* feature matches the source's own attested presence/absence:
+"this language has ejectives," not "what share of its stops are ejective."
+Checked over a fixed set of marked features -- ejective, aspirated,
+pharyngealized, geminate, palatalized, breathy, click for consonants; long,
+diphthong, nasalized for vowels -- deliberately narrower than every
+universal axis the source profiles carry (place/manner/voiced/height/
+backness/rounded are too universal to usefully gate this way: an ordinary
+/p/ already matches almost any source on manner and voicing alone). 0
+(default) leaves this to today's existing draw; 1.0 adds a representative
+member for every marked feature the source attests but the draw lacks, and
+removes every one the draw has but the source doesn't attest anywhere.
+
+Verified directly on Korean (seed 1, `--strictness 0.0` held fixed): real
+Korean's own curated palette (korean.yaml) attests ejective consonants
+("pʼ"/"tʼ"/"kʼ"/"tʃʼ") and aspirated ones ("pʰ"/"tʰ"/"kʰ"/"tʃʰ"), but the
+organic draw at this seed only fired the ejective group, not the aspirated
+one; `--phoneme-character-inventory-strictness 1.0` adds "pʰ" to match.
+That single inventory change ripples through the shared word-building
+`rng` (the same "not a stream-position artifact, a direct content
+dependency" finding every other §1 dial already has) across a same-seed
+60-word lexicon:
+
+```text
+I:      loose /ŋaʔ/ "nga'"        ->  strict /lapʼ/ "lapp"
+we:     loose /tjitʼ/ "tyitt"      ->  strict /dwikʼ/ "dwik'"
+sun:    loose /ˈkʼmalun/ "k'malun" ->  strict /ˈkʼjajuŋ/ "k'yayung"
+stone:  loose /weˈkʼun/ "wek'un"   ->  strict /weˈmuŋ/ "wemung"
+child:  loose /ˈtʼmilun/ "ttmilun" ->  strict /ˈkʼmiluŋ/ "k'milung"
+person: loose /ˈtʃʼlatʃun/ "ch'lajun" -> strict /ˈpʰwatʃuŋ/ "pHwajung"
+name:   loose /ˈweot/ "weot"       ->  strict /ˈpʰeot/ "pHeot"
+```
+
+```bash
+conlang generate --prompt "a test language" --name korean-l2-strict \
+  --seed 1 --source-language Korean --strictness 0.0 \
+  --phoneme-character-inventory-strictness 1.0 --llm fake
+```
+
+Same rng-stream-isolation guarantee as every other §1 dial (draws nothing
+from `rng` itself, a pure deterministic pad/trim) and the same caveat: "no
+extra draws" is not "grammar/lexicon never change," since both are built
+*from* the inventory this dial can itself change. This pass also leaves
+`place`-based marked values (the uvular group, and the alveolo-palatal
+group, which has no dedicated place category at all) and the pre-/post-
+aspiration ambiguity (`--phoneme-inventory-strictness`'s own pre-aspirated
+group reuses the same `aspirated` flag the post-aspirated group does, so
+this mechanism can't tell them apart) as known, explicit limitations, not
+silently papered over.
+
 `--example` takes `gloss=form` (IPA guessed from the spelling),
 `gloss=form|ipa` (explicit pronunciation), `gloss=form|ipa|pos` (also sets
 its part of speech -- one of `noun`, `verb`, `adjective`, `pronoun`,

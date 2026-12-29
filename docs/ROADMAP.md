@@ -183,7 +183,7 @@ state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
 
 ---
 
-## 1. Single sounds, hierarchical generation (L, levels 1 and 3 done)
+## 1. Single sounds, hierarchical generation (L, levels 1 and 3 done; level 2 type-level half done)
 
 Replace the single global `source_language_strictness` with an explicit,
 independent dial at each grain, so "how much is copied from source" stops
@@ -212,18 +212,53 @@ silently meaning five different things depending on which code path reads it.
    everything downstream does stay byte-identical). This generalizes beyond
    this one dial -- see the Design principles section above's own new bullet.
 2. **Group share** (tag-based, per the Design principles above).
-   - `phoneme_character_inventory_strictness`: what fraction of the sized
-     inventory's slots are filled by tag-membership drawn from the source
-     vs. filled randomly or from another named source.
-   - `phoneme_character_frequency_strictness`: how closely the *share*
-     devoted to each tag bucket matches the source's own measured share,
-     confidence-scaled. Modelled separately per onset/nucleus/coda position,
-     reusing the existing per-position multiplier machinery in
-     `_resolve_position_multipliers`.
+   - `phoneme_character_inventory_strictness` -- **type-level half done.**
+     Not whether a whole group fires at all (`_group_reference_bias`, still
+     `source_language_strictness`'s own territory, unchanged) but whether
+     the generated inventory's own presence/absence of each *marked*
+     feature matches the matched source('s) own attested presence/absence
+     -- "this language has ejectives," not yet "what share of its stops are
+     ejective." Scoped to a fixed set of boolean fields, deliberately
+     narrower than the full "universal axis" list above (place/manner/
+     voiced/height/backness/rounded excluded -- too universal to usefully
+     gate, an ordinary `/p/` already matches almost any source on manner
+     and voicing alone): `ejective`/`aspirated`/`pharyngealized`/`long`/
+     `palatalized`/`breathy`/`click` for consonants
+     (`phonology_gen._CONSONANT_MARKED_AXES`), `long`/`diphthong`/
+     `nasalized` for vowels (`_VOWEL_MARKED_AXES`). Needed a new
+     `Consonant.click: bool` field (clicks were previously identifiable
+     only by character membership in `CLICK_CHARACTERS`, not a queryable
+     field). Also deliberately out of scope: `place`-based marked values
+     (the uvular group, and the alveolo-palatal group, which has no
+     dedicated `Place` enum value at all) and the pre-/post-aspiration
+     ambiguity (`_PRE_ASPIRATED_GROUP` reuses the same `aspirated` flag
+     `_ASPIRATED_GROUP` does) -- known, accepted limitations of the
+     boolean-flag approximation. Implemented as a new post-hoc corrective
+     pass (`phonology_gen._apply_phoneme_character_inventory_strictness`,
+     same shape as level 1's own `_apply_phoneme_size_strictness`) over the
+     already-drawn inventory, *not* a refactor of the 9 existing hardcoded
+     groups into tag-computed ones -- it compares the drawn inventory's own
+     marked-feature presence against the source's, and adds/removes a
+     representative member per mismatched field, deterministically, up to
+     `round(strictness * mismatch_count)` of them. See
+     `architecture/OVERVIEW.md`'s own entry for full verification detail
+     (Korean/Spanish/Zulu/Finnish, partial-strictness monotonicity, the
+     never-below-floor guardrail).
+   - `phoneme_character_frequency_strictness` -- **not yet built,
+     deliberately deferred.** How closely the *share* devoted to each tag
+     bucket matches the source's own measured share, confidence-scaled.
+     Modelled separately per onset/nucleus/coda position, reusing the
+     existing per-position multiplier machinery in
+     `_resolve_position_multipliers`. Harder than the type-level half: real
+     word samples can easily have zero instances of something the source
+     allows commonly, so this needs the confidence-scaling scheme sketched
+     in the Design principles above, which is itself still a proposal, not
+     a finished design.
 3. **Individual sounds -- done.** Implemented standalone against today's
-   architecture (level 2 doesn't exist yet, so "within whatever a level-2 tag
-   bucket allows" isn't literal yet -- that composition becomes level 2's own
-   job once it lands).
+   architecture (level 2's own type-level half landed as a separate
+   post-hoc pass, not a hierarchical "bucket" constraint level 3 composes
+   with -- "within whatever a level-2 tag bucket allows" still isn't
+   literal).
    - `phoneme_inventory_strictness`: which individual symbols join the
      inventory. Takes over the existing per-symbol mechanism's own role from
      `source_language_strictness` -- every ungrouped roll
@@ -268,8 +303,17 @@ inherited through level 3's cluster cascade (§2) via the existing
 `attested_onset_clusters`/`sonority.with_attested` override mechanism.
 
 Reuse: `_strict_group_members`'s existing two-level roll (the group fires as
-a whole, then per-member grading) is the right shape for how levels 2 and 3
-interact once tags replace the hardcoded group constants.
+a whole, then per-member grading) was the originally-envisioned shape for
+how levels 2 and 3 would interact, once tags replaced the hardcoded group
+constants. Level 2's type-level half landed differently in practice: a
+separate post-hoc corrective pass (`_apply_phoneme_character_inventory_
+strictness`) over the already-drawn inventory, leaving the 9 hardcoded
+groups and `_group_reference_bias` untouched -- simpler to implement
+without resolving the alveolo-palatal/pre-aspiration tag-mapping edge
+cases, but means level 2 and level 3 still don't compose as a literal
+nested "bucket" constraint. Revisit if a future pass actually needs that
+composition (e.g. the token-level `phoneme_character_frequency_
+strictness`, or a `place`-based marked-value extension).
 
 ## 2. Onset/nucleus/coda-level generation (L, partly data-blocked)
 

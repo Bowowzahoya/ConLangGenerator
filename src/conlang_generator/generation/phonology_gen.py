@@ -379,10 +379,10 @@ _APPROXIMANT_POOL = (
 # and Southeast Asia) rather than broadly common, but worth having for
 # isolated/fantasy-flavored prompts.
 _EXOTIC_POOL = (
-    Consonant(ipa="ǀ", place=Place.DENTAL, manner=Manner.STOP, voiced=False, prevalence=0.015),
-    Consonant(ipa="ǃ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=False, prevalence=0.015),
-    Consonant(ipa="ǂ", place=Place.PALATAL, manner=Manner.STOP, voiced=False, prevalence=0.01),
-    Consonant(ipa="ǁ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=False, prevalence=0.01),
+    Consonant(ipa="ǀ", place=Place.DENTAL, manner=Manner.STOP, voiced=False, click=True, prevalence=0.015),
+    Consonant(ipa="ǃ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=False, click=True, prevalence=0.015),
+    Consonant(ipa="ǂ", place=Place.PALATAL, manner=Manner.STOP, voiced=False, click=True, prevalence=0.01),
+    Consonant(ipa="ǁ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=False, click=True, prevalence=0.01),
     # The bilabial click -- the rarest of the real 5 click places
     # (attested in only a handful of languages, e.g. the Taa/!Xóõ
     # cluster), completing the series alongside the 4 already above.
@@ -390,7 +390,7 @@ _EXOTIC_POOL = (
     # nasalized), the same 3-member baseline the dental/postalveolar/
     # lateral places below already get, rather than leaving it a
     # second-class single bare entry.
-    Consonant(ipa="ʘ", place=Place.BILABIAL, manner=Manner.STOP, voiced=False, prevalence=0.008),
+    Consonant(ipa="ʘ", place=Place.BILABIAL, manner=Manner.STOP, voiced=False, click=True, prevalence=0.008),
     # Real Zulu's own click-accompaniment series, alongside the 3 bare
     # clicks above (dental ǀ, postalveolar ǃ, lateral ǁ -- the same 3
     # places, spelled c/q/x, that Xhosa's own profile already uses; the
@@ -400,27 +400,27 @@ _EXOTIC_POOL = (
     # aspirated, voiced/breathy ("depressor"), and nasalized -- as their
     # own atomic multi-character symbols, the same pattern pʰ/tʰ/kʰ's own
     # _ASPIRATED_GROUP already uses for secondary articulation.
-    Consonant(ipa="ǀʰ", place=Place.DENTAL, manner=Manner.STOP, voiced=False, aspirated=True, prevalence=0.008),
-    Consonant(ipa="ǃʰ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=False, aspirated=True, prevalence=0.008),
-    Consonant(ipa="ǁʰ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=False, aspirated=True, prevalence=0.006),
-    Consonant(ipa="ʘʰ", place=Place.BILABIAL, manner=Manner.STOP, voiced=False, aspirated=True, prevalence=0.005),
+    Consonant(ipa="ǀʰ", place=Place.DENTAL, manner=Manner.STOP, voiced=False, aspirated=True, click=True, prevalence=0.008),
+    Consonant(ipa="ǃʰ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=False, aspirated=True, click=True, prevalence=0.008),
+    Consonant(ipa="ǁʰ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=False, aspirated=True, click=True, prevalence=0.006),
+    Consonant(ipa="ʘʰ", place=Place.BILABIAL, manner=Manner.STOP, voiced=False, aspirated=True, click=True, prevalence=0.005),
     # Voiced/breathy "depressor" clicks -- real Zulu's own historically
     # breathy-voiced click series, which lowers the tone of a following
     # vowel (see zulu.yaml's own comment; not modeled mechanically, no
     # onset-conditioned tone logic exists in this project). `breathy`
     # here is the exact same trait Hindi's own bʱ/dʱ/gʱ murmured series
     # already uses -- both are phonetically breathy voice.
-    Consonant(ipa="gǀ", place=Place.DENTAL, manner=Manner.STOP, voiced=True, breathy=True, prevalence=0.008),
-    Consonant(ipa="gǃ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=True, breathy=True, prevalence=0.008),
-    Consonant(ipa="gǁ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=True, breathy=True, prevalence=0.006),
-    Consonant(ipa="gʘ", place=Place.BILABIAL, manner=Manner.STOP, voiced=True, breathy=True, prevalence=0.005),
+    Consonant(ipa="gǀ", place=Place.DENTAL, manner=Manner.STOP, voiced=True, breathy=True, click=True, prevalence=0.008),
+    Consonant(ipa="gǃ", place=Place.POSTALVEOLAR, manner=Manner.STOP, voiced=True, breathy=True, click=True, prevalence=0.008),
+    Consonant(ipa="gǁ", place=Place.ALVEOLAR, manner=Manner.LATERAL_FRICATIVE, voiced=True, breathy=True, click=True, prevalence=0.006),
+    Consonant(ipa="gʘ", place=Place.BILABIAL, manner=Manner.STOP, voiced=True, breathy=True, click=True, prevalence=0.005),
     # Nasalized clicks -- phonetically pattern with nasals (voiced,
     # sonorant-like), unlike the plain/aspirated/breathy series above,
     # which all stay STOP/LATERAL_FRICATIVE like their bare counterparts.
-    Consonant(ipa="ŋǀ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, prevalence=0.008),
-    Consonant(ipa="ŋǃ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, prevalence=0.008),
-    Consonant(ipa="ŋǁ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, prevalence=0.006),
-    Consonant(ipa="ŋʘ", place=Place.BILABIAL, manner=Manner.NASAL, voiced=True, prevalence=0.005),
+    Consonant(ipa="ŋǀ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, click=True, prevalence=0.008),
+    Consonant(ipa="ŋǃ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, click=True, prevalence=0.008),
+    Consonant(ipa="ŋǁ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, click=True, prevalence=0.006),
+    Consonant(ipa="ŋʘ", place=Place.BILABIAL, manner=Manner.NASAL, voiced=True, click=True, prevalence=0.005),
     # Real Nama (Khoekhoegowab)'s own primary click inventory -- the 4th
     # click place (ǂ, already declared bare above but left unused by
     # Zulu/Xhosa) plus a genuinely different accompaniment set from
@@ -431,16 +431,16 @@ _EXOTIC_POOL = (
     # NOT get Zulu's own voiced/breathy "depressor" series -- that's a
     # real Nguni-specific innovation from Bantu tone depression, absent
     # from primary Khoisan languages (see nama.yaml).
-    Consonant(ipa="ǂʰ", place=Place.PALATAL, manner=Manner.STOP, voiced=False, aspirated=True, prevalence=0.006),
-    Consonant(ipa="ŋǂ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, prevalence=0.006),
-    Consonant(ipa="ŋǀʰ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, aspirated=True, prevalence=0.005),
-    Consonant(ipa="ŋǃʰ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, aspirated=True, prevalence=0.005),
-    Consonant(ipa="ŋǁʰ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, aspirated=True, prevalence=0.004),
-    Consonant(ipa="ŋǂʰ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, aspirated=True, prevalence=0.004),
-    Consonant(ipa="ŋǀʼ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, ejective=True, prevalence=0.005),
-    Consonant(ipa="ŋǃʼ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, ejective=True, prevalence=0.005),
-    Consonant(ipa="ŋǁʼ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, ejective=True, prevalence=0.004),
-    Consonant(ipa="ŋǂʼ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, ejective=True, prevalence=0.004),
+    Consonant(ipa="ǂʰ", place=Place.PALATAL, manner=Manner.STOP, voiced=False, aspirated=True, click=True, prevalence=0.006),
+    Consonant(ipa="ŋǂ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, click=True, prevalence=0.006),
+    Consonant(ipa="ŋǀʰ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, aspirated=True, click=True, prevalence=0.005),
+    Consonant(ipa="ŋǃʰ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, aspirated=True, click=True, prevalence=0.005),
+    Consonant(ipa="ŋǁʰ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, aspirated=True, click=True, prevalence=0.004),
+    Consonant(ipa="ŋǂʰ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, aspirated=True, click=True, prevalence=0.004),
+    Consonant(ipa="ŋǀʼ", place=Place.DENTAL, manner=Manner.NASAL, voiced=True, ejective=True, click=True, prevalence=0.005),
+    Consonant(ipa="ŋǃʼ", place=Place.POSTALVEOLAR, manner=Manner.NASAL, voiced=True, ejective=True, click=True, prevalence=0.005),
+    Consonant(ipa="ŋǁʼ", place=Place.ALVEOLAR, manner=Manner.NASAL, voiced=True, ejective=True, click=True, prevalence=0.004),
+    Consonant(ipa="ŋǂʼ", place=Place.PALATAL, manner=Manner.NASAL, voiced=True, ejective=True, click=True, prevalence=0.004),
     Consonant(ipa="ɓ", place=Place.BILABIAL, manner=Manner.STOP, voiced=True, prevalence=0.08),
     Consonant(ipa="ɗ", place=Place.ALVEOLAR, manner=Manner.STOP, voiced=True, prevalence=0.08),
     Consonant(ipa="ʄ", place=Place.PALATAL, manner=Manner.STOP, voiced=True, prevalence=0.05),
@@ -1197,6 +1197,88 @@ def _apply_phoneme_size_strictness(
     return selected
 
 
+_CONSONANT_MARKED_AXES: tuple[str, ...] = (
+    "ejective", "aspirated", "pharyngealized", "long", "palatalized", "breathy", "click",
+)
+_VOWEL_MARKED_AXES: tuple[str, ...] = ("long", "diphthong", "nasalized")
+
+
+def _apply_phoneme_character_inventory_strictness(
+    selected: list,
+    pool: tuple,
+    lookup_pool: tuple,
+    weighted_profiles: WeightedProfiles,
+    profile_field: str,
+    strictness: float,
+    minimum: int,
+    reference_symbols: frozenset[str],
+    must_include: frozenset[str],
+    marked_axes: tuple[str, ...],
+) -> list:
+    """Roadmap section 1, level 2 (``TraitProfile.phoneme_character_
+    inventory_strictness``) -- type-level only; see that field's own
+    docstring for why the token-level companion and the full "universal
+    axis" list aren't here. Over a fixed set of boolean ``marked_axes``
+    (``_CONSONANT_MARKED_AXES``/``_VOWEL_MARKED_AXES``), compares whether
+    *any* matched source profile's own curated ``profile_field`` list
+    attests a symbol with that field ``True`` (looked up against
+    ``lookup_pool`` -- ``ALL_CONSONANTS``/``ALL_VOWELS``, so a source's
+    reference-only symbols still count) against whether ``selected``
+    currently has any member with it. A mismatch either way -- source
+    attests it but ``selected`` lacks it, or vice versa -- gets corrected
+    in ``marked_axes``'s own fixed order, up to ``round(strictness *
+    len(mismatches))`` of them: deterministic, no ``rng``, the same
+    "pulled only a fraction of the way" shape ``_apply_phoneme_size_
+    strictness`` above already uses for size, and for the same reason
+    (never shifts any other draw's own position in the stream ``selected``
+    was itself drawn from). A no-op at ``strictness<=0`` or with no
+    matched profile, same guarantee as every other dial in this module.
+    Adding pads one representative member from ``pool`` (ranked by
+    ``(not in reference_symbols, -prevalence)``, ``_ensure_floor``'s own
+    ranking); removing drops every non-``must_include`` member with that
+    field ``True``, weakest/least-reference-backed first, never below
+    ``minimum``."""
+    if strictness <= 0.0 or not weighted_profiles:
+        return selected
+    lookup_by_ipa = {p.ipa: p for p in lookup_pool}
+
+    def _source_attests(axis: str) -> bool:
+        for profile, _weight in weighted_profiles:
+            for symbol in getattr(profile, profile_field):
+                member = lookup_by_ipa.get(symbol)
+                if member is not None and getattr(member, axis, False):
+                    return True
+        return False
+
+    source_attests = {axis: _source_attests(axis) for axis in marked_axes}
+    drawn_has = {axis: any(getattr(p, axis, False) for p in selected) for axis in marked_axes}
+    mismatches = [axis for axis in marked_axes if source_attests[axis] != drawn_has[axis]]
+    if not mismatches:
+        return selected
+
+    num_to_correct = round(strictness * len(mismatches))
+    present = {p.ipa for p in selected}
+    for axis in mismatches[:num_to_correct]:
+        if source_attests[axis]:
+            candidates = [p for p in pool if getattr(p, axis, False) and p.ipa not in present]
+            candidates.sort(key=lambda p: (p.ipa not in reference_symbols, -p.prevalence))
+            if candidates:
+                chosen = candidates[0]
+                selected.append(chosen)
+                present.add(chosen.ipa)
+        else:
+            removable = [p for p in selected if getattr(p, axis, False) and p.ipa not in must_include]
+            allowed = max(0, len(selected) - minimum)
+            if len(removable) > allowed:
+                removable.sort(key=lambda p: (p.ipa in reference_symbols, p.prevalence))
+                removable = removable[:allowed]
+            to_remove = {p.ipa for p in removable}
+            if to_remove:
+                selected = [p for p in selected if p.ipa not in to_remove]
+                present -= to_remove
+    return selected
+
+
 def _force_include(selected: list, pool: tuple, must_include: frozenset[str]) -> list:
     """Milestone 5: a seed example's phonemes are a hard floor on the
     generated inventory, unconditionally -- not just biased upward like
@@ -1222,6 +1304,7 @@ def _select_consonants(
     strictness: float = 0.0,
     must_include: frozenset[str] = frozenset(),
     phoneme_inventory_strictness: float = 0.0,
+    phoneme_character_inventory_strictness: float = 0.0,
 ) -> list[Consonant]:
     traits = spec.traits
     consonants: list[Consonant] = []
@@ -1362,6 +1445,18 @@ def _select_consonants(
     consonants = _ensure_floor(
         rng, consonants, _DRAWN_CONSONANTS, _MIN_CONSONANTS, frozenset(reference_weights), phoneme_inventory_strictness
     )
+    consonants = _apply_phoneme_character_inventory_strictness(
+        consonants,
+        _DRAWN_CONSONANTS,
+        ALL_CONSONANTS,
+        weighted_profiles,
+        "consonants",
+        phoneme_character_inventory_strictness,
+        _MIN_CONSONANTS,
+        frozenset(reference_weights),
+        must_include | reference_only,
+        _CONSONANT_MARKED_AXES,
+    )
     return _apply_phoneme_size_strictness(
         consonants,
         _DRAWN_CONSONANTS,
@@ -1384,6 +1479,7 @@ def _select_vowels(
     weighted_profiles: WeightedProfiles = (),
     phoneme_size_strictness: float = 0.0,
     phoneme_inventory_strictness: float = 0.0,
+    phoneme_character_inventory_strictness: float = 0.0,
 ) -> list[Vowel]:
     vowels = list(_strict_group_members(rng, _VOWEL_ANCHORS, reference_weights, phoneme_inventory_strictness))
     # vowel_richness is the broad "how large is the optional tier" dial,
@@ -1419,6 +1515,18 @@ def _select_vowels(
     vowels = _force_include(vowels, ALL_VOWELS, must_include | reference_only)
     vowels = _ensure_floor(
         rng, vowels, _DRAWN_VOWELS, _MIN_VOWELS, frozenset(reference_weights), phoneme_inventory_strictness
+    )
+    vowels = _apply_phoneme_character_inventory_strictness(
+        vowels,
+        _DRAWN_VOWELS,
+        ALL_VOWELS,
+        weighted_profiles,
+        "vowels",
+        phoneme_character_inventory_strictness,
+        _MIN_VOWELS,
+        frozenset(reference_weights),
+        must_include | reference_only,
+        _VOWEL_MARKED_AXES,
     )
     return _apply_phoneme_size_strictness(
         vowels,
@@ -1820,6 +1928,9 @@ def generate_phonology(
     strictness = traits.source_language_strictness if reference_profiles else 0.0
     phoneme_inventory_strictness = traits.phoneme_inventory_strictness if reference_profiles else 0.0
     phoneme_frequency_strictness = traits.phoneme_frequency_strictness if reference_profiles else 0.0
+    phoneme_character_inventory_strictness = (
+        traits.phoneme_character_inventory_strictness if reference_profiles else 0.0
+    )
 
     seed_ipa_text = "".join(example.ipa or "" for example in spec.seed_examples)
     seed_tokenizer_pool = _seed_tokenizer_pool(consonant_symbol_pool, vowel_symbol_pool, reference_profiles)
@@ -1831,6 +1942,7 @@ def generate_phonology(
         _select_consonants(
             rng, spec, reference_weights, weighted_profiles, strictness, must_include_consonants,
             phoneme_inventory_strictness=phoneme_inventory_strictness,
+            phoneme_character_inventory_strictness=phoneme_character_inventory_strictness,
         )
     )
     vowels = tuple(
@@ -1840,6 +1952,7 @@ def generate_phonology(
             vowel_length_affinity=traits.vowel_length_affinity,
             weighted_profiles=weighted_profiles, phoneme_size_strictness=traits.phoneme_size_strictness,
             phoneme_inventory_strictness=phoneme_inventory_strictness,
+            phoneme_character_inventory_strictness=phoneme_character_inventory_strictness,
         )
     )
     inventory = PhonemeInventory(consonants=consonants, vowels=vowels)

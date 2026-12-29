@@ -341,6 +341,15 @@ def generate(
         "own measured per-symbol frequency. 0 (default) leaves every symbol at its plain global-pool prevalence. "
         "Only meaningful with --source-language.",
     ),
+    phoneme_character_inventory_strictness: float = typer.Option(
+        None, "--phoneme-character-inventory-strictness",
+        help="A separate --strictness-shaped dial (0.0-1.0) for marked-feature presence: does the generated "
+        "inventory's own presence/absence of each marked feature (ejective, aspirated, pharyngealized, geminate, "
+        "palatalized, breathy, click for consonants; long, diphthong, nasalized for vowels) match --source-"
+        "language's own attested presence/absence -- e.g. 'this language has ejectives,' not yet 'what share of "
+        "its stops are ejective.' 0 (default) leaves this to today's existing draw. Only meaningful with "
+        "--source-language.",
+    ),
     trait: list[str] = typer.Option(
         [], "--trait",
         help="Directly set one graded worldbuilding trait: 'NAME=VALUE', VALUE from -1.0 (evidence for the trait's "
@@ -697,6 +706,10 @@ def generate(
         traits = traits.model_copy(update={"phoneme_inventory_strictness": phoneme_inventory_strictness})
     if phoneme_frequency_strictness is not None:
         traits = traits.model_copy(update={"phoneme_frequency_strictness": phoneme_frequency_strictness})
+    if phoneme_character_inventory_strictness is not None:
+        traits = traits.model_copy(
+            update={"phoneme_character_inventory_strictness": phoneme_character_inventory_strictness}
+        )
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
     if syllable_splice_rate is not None:

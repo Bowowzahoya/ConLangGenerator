@@ -10456,7 +10456,7 @@ reading code or one-off ad hoc scripts.
   them (the same way the original Latin-grammar graft apparently was) still needs to append its own history
   entry by hand, since there is no way for the codebase to intercept that.
 
-  **Roadmap section 1, level 1 (`phoneme_size_strictness`) -- done; levels 2-3 remain open.** New
+  **Roadmap section 1, level 1 (`phoneme_size_strictness`) -- done.** New
   `TraitProfile.phoneme_size_strictness` (`core/traits.py`), the first dial carved out of the single
   `source_language_strictness`, governing only the generated consonant/vowel inventory's own *size* (phoneme
   count, not which ones) -- `0.0` (default) leaves size to today's existing trait-driven probabilistic draw;
@@ -10498,9 +10498,6 @@ reading code or one-off ad hoc scripts.
   own docstring states the narrower, accurate guarantee rather than repeating the overclaim. Tests for both
   directions (unchanged-inventory byte-identity, and changed-inventory content divergence) live in
   `tests/test_phoneme_size_strictness.py`.
-
-  Roadmap section 1's own entry stays open (not marked done) -- level 2 (tag-bucket share, needs new tag
-  machinery) is deliberately out of scope for this pass, its own follow-up plan.
 
   **Roadmap section 1, level 3 (`phoneme_inventory_strictness`/`phoneme_frequency_strictness`) -- done.**
   Split the existing per-symbol mechanism -- previously entirely driven by the single
@@ -10552,3 +10549,53 @@ reading code or one-off ad hoc scripts.
   `--phoneme-frequency-strictness` CLI flags, fresh-generation only (no `regenerate_*` entry point, same
   gap as every other strictness dial here). Tests in `tests/test_phoneme_inventory_strictness.py` and
   `tests/test_phoneme_frequency_strictness.py`.
+
+  **Roadmap section 1, level 2 (`phoneme_character_inventory_strictness`) -- type-level half done; the
+  token-level companion (`phoneme_character_frequency_strictness`) is deliberately deferred to its own
+  follow-up.** New `Consonant.click: bool` field (`core/phonology.py`) -- clicks were previously
+  identifiable only by literal character membership in `CLICK_CHARACTERS`, not a queryable field like
+  `ejective`/`aspirated`/`breathy`; all 27 click symbols in `phonology_gen._EXOTIC_POOL` set it explicitly.
+  New `TraitProfile.phoneme_character_inventory_strictness` (`core/traits.py`), `0.0` (no-op) to `1.0`: does
+  the generated inventory's own presence/absence of each *marked* feature match the matched
+  `source_languages`' own attested presence/absence -- "this language has ejectives," not yet "what share
+  of its stops are ejective." Checked over a fixed set of boolean fields, deliberately narrower than the
+  roadmap's own full "universal axis" list (place/manner/voiced/height/backness/rounded excluded -- too
+  universal to usefully gate, since an ordinary `/p/` already matches almost any source on manner and
+  voicing alone): `ejective`/`aspirated`/`pharyngealized`/`long`/`palatalized`/`breathy`/`click` for
+  consonants (`phonology_gen._CONSONANT_MARKED_AXES`), `long`/`diphthong`/`nasalized` for vowels
+  (`_VOWEL_MARKED_AXES`). Also deliberately out of scope: `place`-based marked values (the uvular group, and
+  the alveolo-palatal group, which has no dedicated `Place` enum value at all) and the pre-/post-aspiration
+  ambiguity (`_PRE_ASPIRATED_GROUP` reuses the same `aspirated` flag `_ASPIRATED_GROUP` does, so this
+  mechanism can't tell them apart) -- known, accepted limitations of the boolean-flag approximation, not
+  silently papered over.
+
+  New `phonology_gen._apply_phoneme_character_inventory_strictness` helper, called at the tail of
+  `_select_consonants`/`_select_vowels` right after their existing `_ensure_floor` call and before
+  `_apply_phoneme_size_strictness` -- a post-hoc corrective pass over the already-drawn inventory, the same
+  shape `_apply_phoneme_size_strictness` established for level 1, deliberately *not* touching
+  `_group_reference_bias` (whether a whole hardcoded group fires at all stays on `source_language_
+  strictness`, unchanged -- clicks stay exactly where they are today, `_EXOTIC_POOL`'s own ungrouped
+  per-symbol rolls). For each marked field, compares whether any matched source profile's own curated
+  `consonants`/`vowels` list attests a symbol with that field `True` (looked up against `ALL_CONSONANTS`/
+  `ALL_VOWELS`, so a source's reference-only symbols still count) against whether the drawn inventory
+  currently has any member with it; a mismatch either way is corrected in the fields' own fixed declared
+  order, up to `round(strictness * number_of_mismatches)` of them -- deterministic, no `rng`, the same
+  "pulled only a fraction of the way" shape every other §1 dial uses. Adding pads one representative member
+  (ranked by `_ensure_floor`'s own preference); removing drops every non-`must_include` member with that
+  field, weakest/least-reference-backed first, never below `_MIN_CONSONANTS`/`_MIN_VOWELS`.
+
+  Verified directly on Korean (seed 1, `source_language_strictness` held at `0.0`): real Korean attests both
+  ejective and aspirated consonants, but the organic draw only fired the ejective group; full strictness
+  adds "pʰ" to match, rippling into a same-seed 60-word lexicon (e.g. "person": /ˈtʃʼlatʃun/ "ch'lajun" ->
+  /ˈpʰwatʃuŋ/ "pHwajung"). On Spanish (attests none of the marked axes at all), seed 5's organic draw fires
+  the ejective group anyway; full strictness grades it back out. On Zulu (attests aspirated/click/breathy
+  but not ejective), seed 5 fires both; full strictness removes only the ejective mismatch and leaves the
+  three Zulu-attested features untouched -- confirming the dial grades each marked feature independently
+  rather than blanket-stripping the whole optional tier. On Finnish (attests consonant gemination), seed 1's
+  organic draw lacks any geminate; full strictness adds one. Partial-strictness monotonicity and the
+  never-below-floor guardrail verified directly against `_apply_phoneme_character_inventory_strictness`
+  itself (Zulu seed 17's three mismatches correct one at a time as strictness crosses each rounding
+  threshold; a hand-built 8-member selection already at `_MIN_CONSONANTS` loses none of its three ejectives
+  even at full strictness). New `--phoneme-character-inventory-strictness` CLI flag, fresh-generation only
+  (no `regenerate_*` entry point, same gap as every other strictness dial here). Tests in
+  `tests/test_phoneme_character_inventory_strictness.py`.

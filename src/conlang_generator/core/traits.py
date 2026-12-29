@@ -447,6 +447,60 @@ class TraitProfile(BaseModel, frozen=True):
     docstring (not in ``GRADED_TRAIT_FIELDS``, its own dedicated
     ``--phoneme-frequency-strictness`` flag, fresh-generation only, no
     guarantee of unchanged grammar/lexicon beyond "no extra draws")."""
+    phoneme_character_inventory_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """Level 2 of roadmap section 1's hierarchical strictness ("group
+    share," ``docs/ROADMAP.md``) -- the type-level half only; the token-
+    level companion (``phoneme_character_frequency_strictness``, how
+    closely the *share* devoted to a tag bucket matches the source's own
+    measured share) is deliberately not built yet, left to its own
+    follow-up. Does the generated inventory's own presence/absence of
+    each *marked* phonological feature match the matched ``source_
+    languages``' own attested presence/absence -- e.g. "this language has
+    ejectives" or "this language has clicks," not yet "25% of its stops
+    are ejective." Checked over a fixed set of boolean marked-feature
+    fields, deliberately narrower than the roadmap's own full "universal
+    axis" list (place, manner, voiced, height, backness, rounded
+    included): those "boring" axes are too universal to usefully gate --
+    an ordinary ``/p/`` already matches most sources on manner=stop and
+    voiced=false alone, so almost nothing would ever count as unmatched.
+    Consonants: ``ejective``, ``aspirated``, ``pharyngealized``, ``long``
+    (geminate), ``palatalized``, ``breathy``, ``click``. Vowels: ``long``,
+    ``diphthong``, ``nasalized``. Also deliberately out of scope: `place`-
+    based marked values (the uvular group, and the alveolo-palatal group,
+    which has no dedicated ``Place`` enum value at all) and the pre-/post-
+    aspiration ambiguity (``phonology_gen._PRE_ASPIRATED_GROUP`` reuses
+    the same ``aspirated`` flag ``_ASPIRATED_GROUP`` does, so this
+    mechanism can't tell them apart) -- known, accepted limitations of the
+    boolean-flag approximation, not silently papered over.
+
+    ``0.0`` (the default): a no-op, same behavior as today. ``1.0``: for
+    each marked field where the matched source(s) attest it (any curated
+    symbol in their own ``consonants``/``vowels`` list has that field
+    `True`) but the drawn inventory currently has no member with it, a
+    representative member is added (ranked by ``(not in reference_
+    symbols, -prevalence)``, the same ranking ``_ensure_floor`` uses); for
+    each field the drawn inventory has but no matched source attests,
+    every non-``must_include`` member with it is removed (never below the
+    existing ``_MIN_CONSONANTS``/``_MIN_VOWELS`` floor). In between,
+    mismatched fields are corrected in a fixed, stable order up to
+    ``round(strictness * number_of_mismatches)`` of them -- deterministic,
+    no independent re-roll, the same "pulled only a fraction of the way"
+    shape ``phoneme_size_strictness`` already uses for size, and for the
+    same reason: draws nothing from ``rng``, so this dial never shifts any
+    other draw's own position in the ``":phonology"`` stream (see
+    ``phonology_gen._apply_phoneme_character_inventory_strictness``). Runs
+    as a post-hoc corrective pass after the organic draw (including
+    ``phoneme_inventory_strictness``'s own per-symbol grading) and before
+    ``phoneme_size_strictness``'s final count pad/trim -- it does **not**
+    touch ``_group_reference_bias`` (whether a whole hardcoded group fires
+    at all stays on `source_language_strictness`, unchanged). Same
+    byte-identity caveat as every other §1 dial: no extra draws is
+    guaranteed, "grammar/lexicon content stays unchanged" is not --
+    whenever this dial actually changes inventory membership, grammar and
+    lexicon, built *from* that inventory, can change too. Not in
+    ``GRADED_TRAIT_FIELDS``; its own dedicated CLI flag (``--phoneme-
+    character-inventory-strictness``); fresh-generation only, same gap as
+    every other §1 dial."""
     romanization_mapping_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
     """The separate dial for *spelling* (``source_language_strictness`` above
     only governs which sounds/phonology/grammar are allowed, not how they get
