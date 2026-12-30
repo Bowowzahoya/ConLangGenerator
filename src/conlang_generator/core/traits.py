@@ -667,6 +667,47 @@ class TraitProfile(BaseModel, frozen=True):
     section, still isn't) read from the word list -- phonology only; grammar/
     romanization/historical-affinity/``typical_*`` consumers don't read this
     pseudo-profile at all, since it's local to ``generate_phonology``."""
+    cluster_generation_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    """Roadmap section 2's "generation share" level: what fraction of
+    onsets/codas in a generated word are actually drawn as a whole
+    pre-approved cluster (from ``SyllableStructure.allowed_onset_clusters``/
+    ``allowed_coda_clusters`` and their triple/quad counterparts) rather
+    than a single consonant -- the "legal by sonority sequencing but
+    implausible for this source" problem the roadmap names: a cluster can
+    be legal and still show up far more or less often than a real source
+    language would. ``None`` (the default) reproduces today's existing,
+    unexposed behavior exactly: ``word_builder._build_onset``/
+    ``_build_coda`` use their own literal draw rates (0.3/0.2 for a pair,
+    0.1/0.08 for a triple or quad, onset/coda respectively) with no dial at
+    all. A value in ``[0.0, 1.0]`` replaces the *pair* rate directly for
+    both onset and coda alike (one shared dial, not a separate one per
+    position -- there was never a reason given to tune them independently);
+    the triple/quad rate scales proportionally, preserving each position's
+    own existing pair:triple ratio (onset 1:3, coda 2:5) rather than
+    inventing a new one. ``0.0`` means a generated word never uses a whole
+    cluster even where one would be legal (every onset/coda built one
+    consonant at a time); ``1.0`` means it always does whenever the
+    legal-cluster set for that position is non-empty. A no-op wherever no
+    legal cluster exists for a position regardless of this value, same as
+    today."""
+    vowel_glide_generation_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    """Roadmap section 2's "generation share" level, nucleus side: what
+    fraction of syllable nuclei are a diphthong rather than a single plain
+    vowel, when a language's inventory has both. Unlike the cluster dial
+    above, there was no existing mechanism to expose here -- a diphthong is
+    just one more ``Vowel`` in ``PhonemeInventory.vowels`` today, drawn by
+    the same prevalence-weighted choice as any plain vowel, with nothing
+    distinguishing "built as a glide" from "built as a single sound." This
+    field adds a new soft-filter step in ``word_builder._choose_nucleus``,
+    the same shape as its existing ``harmony_class``/``size_bias`` filters:
+    narrows the nucleus candidate pool to diphthongs-only or plain-vowels-
+    only by one probabilistic roll, composing with (i.e. applied after)
+    those two filters rather than overriding them. ``None`` (the default)
+    skips this step entirely -- zero extra ``rng`` draws, byte-identical to
+    today. ``0.0`` never narrows toward a diphthong; ``1.0`` always does
+    whenever the current candidate pool actually has one. A no-op on an
+    inventory with no diphthongs, or with nothing but diphthongs, at any
+    value."""
     salient_vocabulary_domains: tuple[str, ...] = ()
     """Subsistence/culture-driven vocabulary domains (e.g. "seafaring",
     "herding"). Folded into word-coining prompts via ``coining_context``

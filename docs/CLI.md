@@ -535,6 +535,61 @@ change affinities, or worldbuilding-trait typicality the way a named
 `--source-language` profile can -- see `docs/LIMITATIONS.md`'s "Seed words"
 section.
 
+Independently of *which* clusters/diphthongs are legal at all,
+`--cluster-generation-share`/`--vowel-glide-generation-share` (roadmap
+section 2's "generation share" level) control how often a generated word
+actually *uses* one where it's legal to -- a cluster or diphthong can be
+perfectly legal and still show up far more or less often than a real
+source language would. Both are unset by default, reproducing today's
+existing, unexposed draw rates exactly. Verified at the same seed, only
+the dial differs:
+
+```bash
+conlang generate --prompt "a test language" --name eng-cluster-on --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --cluster-generation-share 1.0
+conlang generate --prompt "a test language" --name eng-cluster-off --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --cluster-generation-share 0.0
+```
+
+The generated lexicon's own onset/coda shapes shift accordingly (real
+pairs, `--cluster-generation-share 0.0` vs. `1.0`):
+
+```
+fire: /fí/ -> /ʔmí/
+sun:  /dʒú/ -> /tnú/
+hand: /dʒù/ -> /tnù/
+hot:  /mé/ -> /tjé/
+come: /lù/ -> /ʒlù/
+wind: /jò/ -> /frò/
+to:   /dì/ -> /blì/
+```
+
+Same idea on the nucleus side, where a diphthong (e.g. English's own `aɪ`,
+`aʊ`) competes with a plain vowel instead of a cluster competing with a
+single consonant:
+
+```bash
+conlang generate --prompt "a test language" --name eng-glide-on --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --vowel-glide-generation-share 1.0
+conlang generate --prompt "a test language" --name eng-glide-off --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --vowel-glide-generation-share 0.0
+```
+
+```
+fire: /rà/ -> /raù/
+four: /mèr/ -> /ŋaú/
+two:  /rò/ -> /peì/
+give: /və́ʃb/ -> /rɔì/
+ten:  /ˈnə́btmó/ -> /feì/
+who:  /tèwn/ -> /nɔí/
+```
+
+Both dials are a single shared value for onset and coda (or diphthong and
+plain vowel) alike -- there's no separate per-position tuning, since
+nothing calls for it. Roadmap section 2 also names two further levels,
+*Size* (which cluster/glide sizes exist/are frequent) and *Identity*
+(which specific clusters) -- not yet built; see `docs/ROADMAP.md`.
+
 Seed words also bias *spelling*, but only for a word whose own letter count
 exactly matches its own sound count (no digraph guessing -- a word like "sh"
 for one sound would misread as two separate letter rules, so it's skipped

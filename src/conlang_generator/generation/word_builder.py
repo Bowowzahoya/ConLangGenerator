@@ -57,6 +57,20 @@ def _cluster_weight(cluster: tuple[str, str], by_symbol: dict[str, float], multi
     return max(w0 * w1, 0.001)
 
 
+def _cluster_draw_rates(
+    cluster_generation_share: float | None, default_pair: float, default_triple: float
+) -> tuple[float, float]:
+    """``cluster_generation_share`` (``TraitProfile``'s own field) replaces
+    the pair-cluster draw rate directly and scales the triple/quad rate to
+    preserve this position's own existing pair:triple ratio (so the dial
+    stays a single number, not two independently-tuned ones); ``None``
+    (the default -- every caller before this field existed) returns both
+    literal rates unchanged."""
+    if cluster_generation_share is None:
+        return default_pair, default_triple
+    return cluster_generation_share, cluster_generation_share * (default_triple / default_pair)
+
+
 def _filter_by_adjacency(items: tuple, key: Callable, is_legal: Callable[[str], bool]) -> tuple:
     """Narrows ``items`` (cluster tuples or single-consonant/vowel
     candidates) to those whose adjacency-relevant member -- extracted by
@@ -74,6 +88,7 @@ def _build_onset(
     structure: SyllableStructure,
     prev_coda_final: str | None = None,
     initial: bool = True,
+    cluster_generation_share: float | None = None,
 ) -> tuple[str, ...]:
     """``initial``: the word's first syllable (also the default, for a lone
     syllable), which the word-initial-only restriction applies to."""
@@ -81,8 +96,9 @@ def _build_onset(
         return ()
     onset_multipliers = dict(structure.onset_symbol_multipliers)
     excluded_first = structure.excluded_initial_onset_consonants if initial else ()
+    pair_rate, triple_rate = _cluster_draw_rates(cluster_generation_share, 0.3, 0.1)
     # Only a language with curated triples spends this draw (see `allowed_onset_triples`).
-    if (structure.allowed_onset_triples or structure.allowed_onset_quads) and rng.random() < 0.1:
+    if (structure.allowed_onset_triples or structure.allowed_onset_quads) and rng.random() < triple_rate:
         triples = tuple(
             t for t in structure.allowed_onset_triples + structure.allowed_onset_quads if t[0] not in excluded_first
         )
@@ -100,7 +116,7 @@ def _build_onset(
         if triples:
             by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
             return rng.choices(triples, weights=[_cluster_weight(c, by_symbol, onset_multipliers) for c in triples])[0]
-    if structure.max_onset >= 2 and structure.allowed_onset_clusters and rng.random() < 0.3:
+    if structure.max_onset >= 2 and structure.allowed_onset_clusters and rng.random() < pair_rate:
         clusters = tuple(c for c in structure.allowed_onset_clusters if c[0] not in excluded_first) or structure.allowed_onset_clusters
         if structure.allowed_onset_nucleus_pairs is not None:
             # Same guard as the triples/quads branch above and the single-
@@ -151,6 +167,7 @@ def _build_coda(
     structure: SyllableStructure,
     nucleus: str,
     final: bool = True,
+    cluster_generation_share: float | None = None,
 ) -> tuple[str, ...]:
     """``final``: the word's last syllable (also the default, for a lone
     syllable or a suffix), which the word-final-only restriction applies to."""
@@ -158,6 +175,7 @@ def _build_coda(
         return ()
     coda_multipliers = dict(structure.coda_symbol_multipliers)
     by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
+    pair_rate, triple_rate = _cluster_draw_rates(cluster_generation_share, 0.2, 0.08)
 
     def is_legal_nucleus_coda(c: str) -> bool:
         pair = (nucleus, c)
@@ -165,7 +183,7 @@ def _build_coda(
             return False
         return pair not in structure.excluded_nucleus_coda_pairs
 
-    if (structure.allowed_coda_triples or structure.allowed_coda_quads) and rng.random() < 0.08:
+    if (structure.allowed_coda_triples or structure.allowed_coda_quads) and rng.random() < triple_rate:
         triples = tuple(
             c for c in structure.allowed_coda_triples + structure.allowed_coda_quads
             if is_legal_nucleus_coda(c[0]) and not (final and c[-1] in structure.excluded_final_coda_consonants)
@@ -174,7 +192,7 @@ def _build_coda(
         if triples:
             by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
             return rng.choices(triples, weights=[_cluster_weight(c, by_symbol, coda_multipliers) for c in triples])[0]
-    if structure.max_coda >= 2 and structure.allowed_coda_clusters and rng.random() < 0.2:
+    if structure.max_coda >= 2 and structure.allowed_coda_clusters and rng.random() < pair_rate:
         clusters = tuple(
             c for c in structure.allowed_coda_clusters
             if is_legal_nucleus_coda(c[0]) and not (final and c[-1] in structure.excluded_final_coda_consonants)
@@ -219,6 +237,7 @@ def _choose_nucleus(
     onset_final: str | None = None,
     harmony_class: VowelBackness | None = None,
     size_bias: str | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> Vowel:
     """``size_bias`` ("small"/"big") is sound symbolism, not phonotactics --
     high front vowels statistically evoke smallness cross-linguistically,
@@ -232,7 +251,14 @@ def _choose_nucleus(
     never precedes a rounded vowel -- aren't a stylistic nudge the way
     harmony/size-bias are). Same defensive "only narrow the pool if it
     doesn't go empty" shape those two already use, so a stray/overly
-    restrictive combination gets ignored rather than crashing generation."""
+    restrictive combination gets ignored rather than crashing generation.
+
+    ``vowel_glide_generation_share`` (roadmap section 2's "generation
+    share" level, nucleus side) runs *last*, narrowing whatever pool
+    survives the filters above to diphthongs-only or plain-vowels-only by
+    one roll -- same composing-filter shape, not an override. ``None``
+    (the default) skips it entirely: zero extra ``rng`` draws, byte-
+    identical to before this field existed."""
     vowels: tuple[Vowel, ...] = inventory.vowels
     if onset_final is not None:
         if structure.allowed_onset_nucleus_pairs is not None:
@@ -252,6 +278,11 @@ def _choose_nucleus(
         matching = tuple(v for v in vowels if v.height in heights)
         if matching and rng.random() < 0.8:
             vowels = matching
+    if vowel_glide_generation_share is not None:
+        diphthongs = tuple(v for v in vowels if v.diphthong)
+        plain = tuple(v for v in vowels if not v.diphthong)
+        if diphthongs and plain:
+            vowels = diphthongs if rng.random() < vowel_glide_generation_share else plain
     return weighted_choice(rng, vowels, dict(structure.nucleus_symbol_multipliers))
 
 
@@ -264,6 +295,8 @@ def _build_syllable_parts(
     prev_coda_final: str | None = None,
     final: bool = True,
     initial: bool = True,
+    cluster_generation_share: float | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
     """The shared core of ``build_syllable``/``build_word``: builds one
     syllable's ``(onset, nucleus, coda)``. ``prev_coda_final`` -- the
@@ -273,10 +306,12 @@ def _build_syllable_parts(
     standalone single-syllable use like ``build_syllable``) skips that
     check entirely, same as every other position-dependent filter in this
     module being a no-op when its trigger is absent."""
-    onset = _build_onset(rng, inventory, structure, prev_coda_final, initial)
+    onset = _build_onset(rng, inventory, structure, prev_coda_final, initial, cluster_generation_share)
     onset_final = onset[-1] if onset else None
-    nucleus = _choose_nucleus(rng, inventory, structure, onset_final, harmony_class, size_bias).ipa
-    coda = _build_coda(rng, inventory, structure, nucleus, final)
+    nucleus = _choose_nucleus(
+        rng, inventory, structure, onset_final, harmony_class, size_bias, vowel_glide_generation_share
+    ).ipa
+    coda = _build_coda(rng, inventory, structure, nucleus, final, cluster_generation_share)
     assert structure.is_valid_syllable(onset, nucleus, coda, final, initial), (onset, nucleus, coda)
     # No assert on `is_valid_boundary` here, unlike the line above: unlike
     # a coda (always optional -- `_build_coda` can honestly return `()`
@@ -297,8 +332,14 @@ def build_syllable(
     tone_mark: str = "",
     harmony_class: VowelBackness | None = None,
     size_bias: str | None = None,
+    cluster_generation_share: float | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> str:
-    onset, nucleus, coda = _build_syllable_parts(rng, inventory, structure, harmony_class, size_bias)
+    onset, nucleus, coda = _build_syllable_parts(
+        rng, inventory, structure, harmony_class, size_bias,
+        cluster_generation_share=cluster_generation_share,
+        vowel_glide_generation_share=vowel_glide_generation_share,
+    )
     return "".join(onset) + nucleus + tone_mark + "".join(coda)
 
 
@@ -482,6 +523,8 @@ def build_word(
     word_level_phonology: str = "",
     word_level_phonology_strictness: float = 0.0,
     prebuilt_syllables: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] | None = None,
+    cluster_generation_share: float | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> str:
     """``stress_pattern``/``stress_deviation_rate``/``stress_strictness``
     are the already-resolved values from whichever matched
@@ -574,6 +617,8 @@ def build_word(
             onset, nucleus, coda = _build_syllable_parts(
                 rng, inventory, structure, harmony_class, size_bias, prev_coda_final, syllable_index == num_syllables - 1,
                 syllable_index == 0,
+                cluster_generation_share=cluster_generation_share,
+                vowel_glide_generation_share=vowel_glide_generation_share,
             )
             syllables.append((onset, nucleus, coda))
             prev_coda_final = coda[-1] if coda else None

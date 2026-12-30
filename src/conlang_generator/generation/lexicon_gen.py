@@ -554,6 +554,8 @@ def build_pending_word(
     source_language_weights: tuple[float, ...] = (),
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
+    cluster_generation_share: float | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> PendingWord | LexicalEntry:
     """Build candidate forms deterministically -- everything ``propose_word``
     does short of the final pick. Returns a finished ``LexicalEntry``
@@ -700,6 +702,8 @@ def build_pending_word(
             word_accent_length_rate=word_accent_length_rate, word_accent_window=word_accent_window,
             word_level_phonology=word_level_phonology, word_level_phonology_strictness=strictness,
             prebuilt_syllables=spliced.syllables if spliced is not None else None,
+            cluster_generation_share=cluster_generation_share,
+            vowel_glide_generation_share=vowel_glide_generation_share,
         )
         if word not in seen:
             seen.add(word)
@@ -755,6 +759,8 @@ def propose_word(
     source_language_weights: tuple[float, ...] = (),
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
+    cluster_generation_share: float | None = None,
+    vowel_glide_generation_share: float | None = None,
 ) -> LexicalEntry:
     """Build candidate forms deterministically (``build_pending_word``),
     then pick one -- via a uniform seeded-rng pick by default
@@ -770,6 +776,8 @@ def propose_word(
         word_length_preference=word_length_preference, vowel_reduction_affinity=vowel_reduction_affinity,
         source_language_weights=source_language_weights, syllable_splice_rate=syllable_splice_rate,
         syllable_splice_deviation_rate=syllable_splice_deviation_rate,
+        cluster_generation_share=cluster_generation_share,
+        vowel_glide_generation_share=vowel_glide_generation_share,
     )
     if isinstance(pending, LexicalEntry):
         return pending

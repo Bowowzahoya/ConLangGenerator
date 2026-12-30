@@ -366,37 +366,61 @@ means level 2 and level 3 still don't compose as a literal nested "bucket"
 constraint. Revisit if a future pass actually needs that composition (e.g.
 a `place`-based marked-value extension).
 
-## 2. Onset/nucleus/coda-level generation (L, partly data-blocked)
+## 2. Onset/nucleus/coda-level generation (L, generation-share level done)
 
 Parallel cascade for clusters (onset/coda) and vowel glides (nucleus: single
 vowel vs. diphthong, and triphthong if that's ever built -- see `docs/CLI.md`
 on diphthongs; triphthongs are currently unmodeled entirely), aimed at the
 "legal by sonority sequencing but implausible for this source" problem.
 
-- **Generation share** (general, both clusters and glides):
-  `cluster_generation_share` -- what fraction of onsets/codas in generated
-  words are drawn as a whole curated cluster vs. built sound-by-sound under
-  SSP plus its exceptions. `vowel_glide_generation_share` -- same, for
-  nuclei.
+- **Generation share -- done.** `cluster_generation_share` -- what fraction
+  of onsets/codas in generated words are drawn as a whole curated cluster
+  vs. a single consonant, wherever a legal cluster exists for that
+  position. `vowel_glide_generation_share` -- same idea, for nuclei
+  (diphthong vs. plain vowel). Both default unset (`None`), reproducing
+  today's existing behavior exactly -- see `docs/CLI.md` for the CLI flags
+  and a live before/after demo, `architecture/OVERVIEW.md` for the full
+  design writeup. One shared dial each for onset+coda / diphthong+plain,
+  not four independently-tuned ones -- nothing called for finer-grained
+  control.
 - **Size** (level 4): `cluster_size_inventory_strictness` /
   `vowel_glide_size_inventory_strictness` copy which cluster/glide *sizes*
   exist at all; `cluster_size_frequency_strictness` /
   `vowel_glide_size_frequency_strictness` copy how often each size is
-  actually used. Both confidence-scaled per the sparse-data mechanism.
+  actually used. Both confidence-scaled per the sparse-data mechanism. Not
+  yet built.
 - **Identity** (level 5): `cluster_inventory_strictness` -- which specific
   clusters, sourced vs. random within the size envelope level 4 set.
-  `cluster_frequency_strictness` -- confidence-scaled frequency match.
+  `cluster_frequency_strictness` -- confidence-scaled frequency match. Not
+  yet built.
 
-**Known limitation, stated up front rather than discovered later:** most
+**Known limitation, confirmed by a direct survey, not just assumed:** most
 curated reference profiles today have far too little curated triple/quad
-data for level 5 to mean much above pairs (prior survey: ~20/25 profiles
-curate exactly one triple, almost none curate a quad). Either richer
-per-profile cluster corpora need mining first (check what the existing
-`conlang audit-lexicons` tool already extracts, and whether it captures
-frequency, not just legality), or the confidence-scaling mechanism will
-correctly soften level 5 toward the random baseline for most profiles --
-that's the honest behavior to ship, not a bug to paper over with fake
-precision.
+data for level 5 to mean much above pairs. Checked directly against all 53
+`REFERENCE_LANGUAGES` profiles: `attested_onset_triples` nonzero for only
+22/53 (median ~5-6 entries where present); `attested_onset_quads` nonzero
+for 2/53 (max 1 entry); coda triples 14/53, coda quads 1/53 (max 2). Pairs
+are much healthier (41/53 onset, 25/53 coda). A level-5 "Identity" dial
+would correctly soften toward the random baseline for triples/quads on
+most profiles -- the honest behavior to ship once levels 4/5 are built, not
+a bug to paper over with fake precision.
+
+**Concrete next step for levels 4/5, found but not yet acted on:** each
+profile's `generation.reference_languages.real_lexicon.real_words(name)`
+corpus (used today only by `conlang audit-lexicons`'s legality-only check
+and by real-word splicing/mixing) is far richer than the hand-curated
+`attested_*_clusters` lists above -- 400-494 real words for 36/53 profiles,
+never below 24 except one 4-word outlier (Nama). This is a genuinely
+mineable frequency source, but turning it into real per-cluster/per-glide
+frequency data (not just legality) is its own separate project: a new
+tokenization/aggregation pass, validation against the hand-curated lists,
+and a decision about how mined frequency composes with them. Raised
+directly with the user before starting the generation-share slice above
+(source the data first, or ship generation-share first, since it doesn't
+need the data at all?) -- decided to ship generation-share first; sourcing
+richer real-word data (IPA, or romanization with a known, exception-free
+mapping -- glosses aren't needed for phonological mining) is the right
+starting point whenever levels 4/5 actually begin.
 
 ## 3. Syllable-level generation (unscoped placeholder)
 

@@ -10714,3 +10714,69 @@ reading code or one-off ad hoc scripts.
   whole-profile (the pre-existing word-count weight, times the new multiplier), not per-axis the way roadmap
   section 1's own `phoneme_character_frequency_strictness` is -- a coarser, cheaper version of the same Design
   principle, not the finer one.
+
+- **Roadmap section 2, "generation share" level: `cluster_generation_share`/`vowel_glide_generation_share`.**
+  The roadmap names three levels for cluster/glide generation (the "legal by sonority sequencing but
+  implausible for this source" problem): generation share (this pass), size (level 4), identity (level 5).
+  Investigating before planning found that "generation share" already existed for clusters, just as an
+  unexposed literal: `word_builder._build_onset`/`_build_coda` already roll a hardcoded rate (`0.3`/`0.2` for
+  a pair, `0.1`/`0.08` for a triple or quad, onset/coda respectively) to decide whether *this* onset/coda
+  instance is drawn as a whole pre-approved cluster from `SyllableStructure.allowed_onset_clusters`/
+  `allowed_coda_clusters` or a single consonant. `_choose_nucleus`, by contrast, had **no** equivalent lever
+  for vowel glides at all -- a diphthong is just one more `Vowel` in `PhonemeInventory.vowels`, drawn by the
+  same prevalence-weighted `weighted_choice` as any plain vowel.
+
+  Checked the roadmap's own "Size"/"Identity" data-blocking claim directly against `REFERENCE_LANGUAGES`
+  (53 profiles) before scoping this pass, rather than assuming it: confirmed. `attested_onset_triples`
+  nonzero for only 22/53 profiles (median population ~5-6 where present); `attested_onset_quads` nonzero for
+  2/53 (max 1 entry); coda triples 14/53, coda quads 1/53 (max 2). Pairs are much healthier (41/53 onset,
+  25/53 coda). A level-5 "Identity" dial would correctly soften toward the random baseline for triples/quads
+  on most profiles -- the roadmap's own predicted, honest outcome, not a bug to fix. Separately, found that
+  each profile's `real_lexicon.real_words(name)` corpus (used today only for legality-only auditing and
+  real-word splicing) is far richer than the curated `attested_*_clusters` lists -- 400-494 real words for
+  36/53 profiles, never below 24 except one 4-word outlier (Nama) -- a genuinely mineable frequency source
+  for a future Size/Identity pass, but mining it into real per-cluster frequency data is its own separate
+  project (new tokenization/aggregation, validation against the hand-curated lists), explicitly deferred, not
+  attempted this pass. Raised with the user directly (source first, or generation-share first?); decided to
+  ship generation-share first since it has zero dependency on that data.
+
+  Scope: generation-share only. `word_builder._cluster_draw_rates(cluster_generation_share, default_pair,
+  default_triple)` is the new shared helper both `_build_onset`/`_build_coda` call: `None` (the default --
+  every caller before this field existed) returns the position's own literal pair/triple rates unchanged;
+  a set value `[0.0, 1.0]` replaces the pair rate directly and scales the triple rate to preserve that
+  position's own existing pair:triple ratio (onset `1:3`, coda `2:5`) rather than inventing a new one -- one
+  shared dial for onset and coda alike, not two independently-tuned ones, matching the roadmap's own
+  "general, both clusters" framing. On the nucleus side, `_choose_nucleus` gained a genuinely new soft-filter
+  step (`vowel_glide_generation_share`), same shape and position as its existing `harmony_class`/`size_bias`
+  filters (composing with them, not overriding): when set and the surviving candidate pool has both a
+  diphthong and a plain vowel, one roll narrows it to diphthongs-only or plain-vowels-only; `None` skips the
+  step entirely, proven to cost zero extra `rng.random()` calls by a same-stream-position test (the same
+  "no extra draws" proof technique `phoneme_*_strictness`'s own tests already use).
+
+  Two new `TraitProfile` fields (`cluster_generation_share`, `vowel_glide_generation_share`, both `float |
+  None`, default `None`), threaded as plain keyword arguments through the existing per-word-dial chain --
+  `generator.py`'s core-lexicon call site -> `lexicon_gen.build_pending_word`/`propose_word` ->
+  `word_builder.build_word` -> `_build_syllable_parts` -> `_build_onset`/`_build_coda`/`_choose_nucleus` --
+  the same shape every other per-word dial (`stress_strictness`, `word_level_phonology_strictness`, etc.)
+  already uses. Deliberately *not* threaded into affix-building (`build_syllable`'s other callers --
+  particles, inflection affixes), templatic root-and-pattern words, or `sound_change.py`'s resynthesis path --
+  each keeps its own default `None` with nothing passed, so each is unaffected without being touched; only
+  the main lexicon's own word generation is this pass's actual target (what "generated words" means in the
+  roadmap's own framing).
+
+  New tests in `tests/test_cluster_generation_share.py` (kept separate from the already-large, legality-
+  focused `test_phonology_realism.py`): the rate helper's own arithmetic directly; a seed-sweep regression
+  guard that `None` reproduces today's literal rates (including `_build_coda`'s own unrelated "no coda at
+  all" ~0.4 gate correctly diluting the measured cluster rate); `0.0`/`1.0` boundaries and monotonic scaling
+  for both onset and coda, and separately for the nucleus glide filter; a no-op guard when no legal
+  cluster/diphthong exists for the position; the "zero extra draws when unset" stream-position proof for the
+  glide filter; and a `build_word`-level check that passing the new params explicitly as `None` is identical
+  to omitting them. Live-verified on a real generated English-sourced conlang (seed 1, `source_language_
+  strictness=0.0`): `--cluster-generation-share 0.0` vs. `1.0` visibly changes the 80-word lexicon's own
+  onset/coda shapes (e.g. "fire": `/fí/` -> `/ʔmí/`; "wind": `/jò/` -> `/frò/`); `--vowel-glide-generation-
+  share 0.0` vs. `1.0` does the same for nucleus diphthongs (e.g. "fire": `/rà/` -> `/raù/`; "two": `/rò/` ->
+  `/peì/`). Full suite: all passing, 0 regressions.
+
+  **Deliberately still not done this pass**: roadmap section 2's Size (level 4) and Identity (level 5) --
+  genuinely data-blocked per the survey above, and a larger, separate project once the real-word-corpus-
+  mining question is addressed.
