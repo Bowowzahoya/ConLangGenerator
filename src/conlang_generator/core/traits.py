@@ -648,6 +648,25 @@ class TraitProfile(BaseModel, frozen=True):
     conlang is ``source_languages=("French", "German")``,
     ``source_language_weights=(0.7, 0.3)``, at whatever strictness the
     text separately supports."""
+    examples_source_weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    """Roadmap section 6's phonology slice: a multiplier on the *existing*
+    automatic weight ``phonology_gen._seed_structural_profile`` already
+    gives the user's own seed words (``--example``/``--examples-file``,
+    resolved IPA only) when it folds their syllable shape, cluster
+    identity, and per-position frequency tiers into ``generate_phonology``'s
+    own ``weighted_profiles`` -- not a replacement for that automatic,
+    word-count-based weight (``min(1.0, resolved_count / 5)``), which keeps
+    operating underneath this multiplier exactly as before. ``1.0`` (the
+    default) reproduces every existing generation's behavior exactly,
+    including before this field existed. ``0.0`` drops the seed words' own
+    phonological influence entirely -- useful when they were given only to
+    fix irregular forms (``SeedForm``), not meant to bias the rest of the
+    phonology. A value in between scales the pull down without turning it
+    off. See ``phonology_gen._seed_structural_profile``'s own docstring for
+    exactly what is (and, per ``docs/LIMITATIONS.md``'s "Seed words"
+    section, still isn't) read from the word list -- phonology only; grammar/
+    romanization/historical-affinity/``typical_*`` consumers don't read this
+    pseudo-profile at all, since it's local to ``generate_phonology``."""
     salient_vocabulary_domains: tuple[str, ...] = ()
     """Subsistence/culture-driven vocabulary domains (e.g. "seafaring",
     "herding"). Folded into word-coining prompts via ``coining_context``

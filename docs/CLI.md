@@ -483,6 +483,58 @@ words' own syllable shape. (The first run also prints a phonotactic-mismatch
 warning for `stra`/`blo` themselves -- "str" is a 3-consonant cluster, still
 over the 2-consonant cap this biases *toward*, not an unlimited one.)
 
+Beyond cluster *size*, seed words also bias cluster *identity*, per-position
+frequency tiers (which onset/nucleus/coda sounds are common vs. rare), and
+average word length -- roadmap section 6's phonology slice, the same
+mechanism as above, just reading more out of the same word list. `--source-
+language Hawaiian` alone (no clusters at all: `max_onset: 1`) plus 5
+CCV seed words biases the generated phonology toward specifically *those*
+clusters:
+
+```bash
+conlang generate --prompt "a test language" --name hawaiian-clusters-on \
+  --seed 3 --source-language Hawaiian --strictness 0.0 --vocabulary-size 80 --llm fake \
+  --example "bowl=bla|bla|noun" --example "net=pli|pli|noun" --example "spear=tru|tru|noun" \
+  --example "leaf=fla|fla|noun" --example "fish=sko|sko|noun"
+conlang generate --prompt "a test language" --name hawaiian-clusters-off \
+  --seed 3 --source-language Hawaiian --strictness 0.0 --vocabulary-size 80 --llm fake \
+  --example "bowl=bla|bla|noun" --example "net=pli|pli|noun" --example "spear=tru|tru|noun" \
+  --example "leaf=fla|fla|noun" --example "fish=sko|sko|noun" --examples-source-weight 0.0
+```
+
+With the seed words' own phonological influence left at its default weight
+(`1.0`), only 1 of the 5 seed words ("sko") still warns as an illegal
+shape -- "sk" is sonority-legal (the classic s+voiceless-stop exception) and
+does get biased toward, but this run's own random cluster-thinning draw
+(`sonority.thin_cluster_pairs`, which keeps a random subset of the
+sonority-legal space even when biased) happened not to keep it; at
+`--examples-source-weight 0.0`, all 5 warn, since the generated phonology
+never adopts 2-consonant onsets at all (Hawaiian's own curated profile has
+none). The generated core lexicon's own words shift accordingly -- real
+pairs from the same seed, `examples-source-weight 0.0` vs. default:
+
+```
+water: /ki/ -> /plu/
+rain:  /ʔew/ -> /kwu/
+and:   /ta/ -> /kliˈni/
+child: /wiː/ -> /trõː/
+eye:   /bĩ/ -> /treː/
+we:    /hi/ -> /tnoː/
+```
+
+`--examples-source-weight FLOAT` (0.0-1.0) is a multiplier on top of this
+automatic, word-count-based weight (`min(1.0, resolved_word_count / 5)`) --
+not a replacement for it. `1.0` (the default) reproduces every generation's
+behavior from before this flag existed, exactly; `0.0` drops the seed words'
+own phonological influence entirely (useful when they were only given to
+fix an irregular form, not meant to bias the rest of the phonology); values
+between scale the pull down without disabling it. Only meaningful alongside
+resolved seed words -- a no-op with none. This only feeds `generate_
+phonology`; it doesn't (yet) bias grammar, romanization, historical sound-
+change affinities, or worldbuilding-trait typicality the way a named
+`--source-language` profile can -- see `docs/LIMITATIONS.md`'s "Seed words"
+section.
+
 Seed words also bias *spelling*, but only for a word whose own letter count
 exactly matches its own sound count (no digraph guessing -- a word like "sh"
 for one sound would misread as two separate letter rules, so it's skipped

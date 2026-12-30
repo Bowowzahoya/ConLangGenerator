@@ -449,7 +449,7 @@ hardcoded per-language dispatch.
   everywhere else), and what a blended multi-profile source does -- picks
   one profile's whole rule set, or merges rule-by-rule.
 
-## 6. User-supplied words as a source language (M, mostly plumbing)
+## 6. User-supplied words as a source language (M, phonology slice done)
 
 Let `--examples-file` word lists participate in every dial above exactly
 like a curated reference profile, with explicit per-axis weighting across
@@ -464,6 +464,56 @@ Korean groups + 20% random, and similarly for frequency).
   `reference_languages.match_profiles_weighted` already blends multiple
   curated profiles by weight; this needs extending so a user word list is a
   first-class weighted entry in that same blend, not a bolt-on alongside it.
+
+**Phonology slice -- done, by enriching an already-existing mechanism
+rather than building a new one.** `phonology_gen._seed_structural_profile`
+(pass 48/49's own work, well before this section was written) already
+built a pseudo reference profile from `spec.seed_examples`' resolved IPA
+and already folded it unconditionally into `generate_phonology`'s own
+`weighted_profiles` -- the exact "word list as a weighted source" idea this
+section called for, just under-documented here and narrower in what it
+read (`docs/LIMITATIONS.md`'s "Seed words" section already listed the gap:
+cluster *size* only, not identity; no frequency tiers). This pass extended
+that function in place instead of threading a new path through
+`match_profiles_weighted`: it now also reads cluster *identity*
+(`attested_onset_clusters`/`_triples`/`_quads` and their coda-side
+mirrors), per-position word-type frequency tiers (`onset`/`nucleus`/
+`coda_frequency_tiers`, bucketed by a stated share-of-max heuristic, the
+coarse, whole-profile instantiation of this section's own "scaled by the
+same formula" sketch above, not yet a per-axis one), `core_vocabulary_
+average_syllables`, and a `coda_profile` refinement distinguishing
+`"sonorant"` from `"unrestricted"`. New `TraitProfile.examples_source_
+weight` (default `1.0`, preserving every pre-existing generation's
+behavior exactly) is the "explicit... weighting" control this section
+asked for that the automatic, word-count-only weight never had on its own.
+See `architecture/OVERVIEW.md`'s own entry for full verification detail
+(a live Hawaiian demo, a caught `Counter.update` counting bug, the full
+test list).
+
+**Still not done, explicitly deferred rather than silently dropped:**
+- This pseudo-profile stays local to `generate_phonology` -- grammar,
+  romanization, real-word mixing, word classes, sound-change historical
+  affinities, and name adaptation each call `match_profiles_weighted`
+  separately and don't see it. Wiring those in is now closer to pure
+  plumbing than before (the derivation function already exists), but
+  every field those consumers would read stays at its "not curated"
+  default anyway -- no grammar typology, historical affinity, or
+  `typical_*` worldbuilding signal is honestly derivable from a handful of
+  IPA words in the first place, so this is low-value plumbing, not a
+  missing derivation.
+- `vowel_harmony` still isn't inferred (too little data in a handful of
+  seed words to detect systematic vowel-feature agreement reliably).
+- Confidence-scaling here is whole-profile (the pre-existing word-count
+  weight, times the new multiplier), not per-axis the way `phoneme_
+  character_frequency_strictness` (§1 item 2) is -- a coarser, cheaper
+  instantiation of the Design principles section's own sketch, not the
+  finer one that sketch ultimately points toward.
+- Multiple simultaneous *weighted* user word lists (as opposed to one list
+  at one weight) was never asked for in practice and isn't built --
+  `--example`/`--examples-file` already combine into a single
+  `spec.seed_examples` tuple, so "multiple lists" would mean something
+  closer to tagging individual seed words with different source weights,
+  a finer-grained feature than anything else in this section.
 
 ## 7. Romanization mapping strictness (S) -- done
 

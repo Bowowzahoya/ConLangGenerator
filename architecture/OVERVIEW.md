@@ -10652,3 +10652,65 @@ reading code or one-off ad hoc scripts.
   the borrowed one. `tests/test_phoneme_inventory_strictness.py`'s own stale "Tagalog" (no such profile
   exists) test was rewritten around a real profile (Spanish, seed 55) to test this finding directly rather
   than the no-longer-believed "inventory unchanged -> everything unchanged" property.
+
+- **Roadmap section 6's phonology slice: enriching the existing seed-word structural bias
+  (`_seed_structural_profile`) rather than building a new mechanism.** The roadmap's own text proposed a
+  from-scratch pseudo-profile builder threaded through `match_profiles_weighted`; investigating turned up
+  that `phonology_gen._seed_structural_profile` already does exactly that (pass 48/49's own work, documented
+  above), already folded unconditionally into `generate_phonology`'s `weighted_profiles`, with `docs/
+  LIMITATIONS.md`'s "Seed words" section already listing the gap almost verbatim as a to-do ("not cluster
+  *identity*... and not word-frequency tiers"). Extending it in place -- no new module, no `match_profiles_
+  weighted` signature change -- was the smaller, correct fix.
+
+  Reusing the same per-word token/run scan the function already had, now also collects: cluster *identity*
+  (`attested_onset_clusters`/`_triples`/`_quads` from every non-final consonant run observed, length 2-4; the
+  coda-side mirrors from the one trailing run per word -- a new `_consonant_runs` helper returns the run
+  *symbols*, not just lengths; `_consonant_run_lengths` now delegates to it), per-position word-type frequency
+  tiers (`onset`/`nucleus`/`coda_frequency_tiers`, via a new `_bucket_frequency_tiers` helper: each symbol's
+  share of that position's own max count, `>=0.6` very_common / `>=0.3` common / `>=0.1` uncommon / else rare --
+  a stated heuristic threshold, not corpus-calibrated, same "simple scan" standard the function's own docstring
+  already set), `core_vocabulary_average_syllables` (mean vowel-token count per resolved word), and a `coda_
+  profile` refinement (`"sonorant"`, not just `"unrestricted"`, when every word's own trailing run is a single
+  nasal/liquid/approximant consonant). A real bug caught before it shipped: the first version counted tier
+  occurrences via `Counter.update(dict.fromkeys(run))` -- `dict.fromkeys` with no second argument fills every
+  value with `None`, and `Counter.update` on a *mapping* adds its *values* as counts, not `1` per key, so every
+  count became `None` and `_bucket_frequency_tiers`' own `max(counts.values())` crashed comparing `None` to
+  `None`. Fixed by updating on a per-word *set* of symbols instead (`onset_counts.update({symbol for run in
+  onset_runs for symbol in run})`), which also correctly counts a symbol once per word even if it recurs across
+  two separate runs in the same word (word-type, not token, productivity -- the same convention every curated
+  profile's own `{onset,nucleus,coda}_frequency_tiers` field already documents). Caught by the pre-existing 8
+  tests for this function (all still pass unmodified) the moment any of them exercised a real multi-consonant
+  run.
+
+  New `TraitProfile.examples_source_weight` (default `1.0`, range `[0, 1]`): a multiplier on the function's own
+  pre-existing automatic weight (`min(1.0, resolved_count / 5)`), not a replacement for it -- `1.0` reproduces
+  every generation's behavior from before this field existed, exactly (verified: the pre-existing 8 tests for
+  `_seed_structural_profile`/`generate_phonology`'s own seed-word tests all still pass byte-for-byte); `0.0`
+  drops the seed words' own phonological influence entirely. New `--examples-source-weight` CLI flag. Answers
+  the roadmap's own "explicit... weighting" wording, which the pre-existing automatic-only weight didn't have
+  any user-facing control over at all.
+
+  Live-verified: `--source-language Hawaiian` (curated with `max_onset: 1`, no native clusters) plus 5 CCV seed
+  words (`bla`/`pli`/`tru`/`fla`/`sko`) at seed 3 -- at the default weight, the generated phonology adopts
+  `max_onset: 2` and 4 of the 5 seed words' own onset shapes become legal (only "sko"'s "sk", though sonority-
+  legal via the s+voiceless-stop exception, happened not to survive this run's own random cluster-thinning
+  draw); at `--examples-source-weight 0.0`, `max_onset` stays `1` and all 5 warn as illegal, confirming the
+  flag's own on/off control. The generated 80-word lexicon shifts accordingly (e.g. "water": `/ki/` -> `/plu/`;
+  "rain": `/ʔew/` -> `/kwu/`; "and": `/ta/` -> `/kliˈni/`). New tests appended to `tests/test_phonology_
+  realism.py`'s existing seed-structural-profile block: cluster-identity lists at sizes 2-3; tier bucketing at a
+  known 5:1 count ratio; `core_vocabulary_average_syllables` arithmetic; the `"sonorant"` vs. `"unrestricted"`
+  `coda_profile` branches; a vowelless word skipped for positional/tier stats but still contributing to the raw
+  symbol set; `examples_source_weight` default-reproduces-today's-behavior, `0.0` disables the fold-in, and a
+  monotonic scale-down in between (checked via a seed sweep, not one seed's coin flip, since cluster adoption
+  is itself a probabilistic roll). Full suite: 2584+ passed, 0 failed.
+
+  **Deliberately still not wired this pass** (noted, not silently dropped): this pseudo-profile is local to
+  `generate_phonology` -- grammar (`grammar_gen.py`), romanization (`romanization_gen.py`), real-word mixing
+  (`real_words.py`), word classes (`word_class_gen.py`), sound-change historical affinities (`sound_change.py`),
+  and name adaptation (`translation/names.py`) each call `match_profiles_weighted` separately and don't see it,
+  since every field it populates there would stay at its "not curated" default anyway (no grammar typology,
+  historical affinity, or `typical_*` worldbuilding signal is derivable from a handful of IPA words). `vowel_
+  harmony` is still not inferred (same "too little data" reasoning as before). Confidence-scaling here is
+  whole-profile (the pre-existing word-count weight, times the new multiplier), not per-axis the way roadmap
+  section 1's own `phoneme_character_frequency_strictness` is -- a coarser, cheaper version of the same Design
+  principle, not the finer one.

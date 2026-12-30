@@ -404,6 +404,15 @@ def generate(
         "--example, and a form whose cell doesn't match the row's own pos is dropped rather than erroring). "
         "Combined with any --example flags, which are applied after the file's rows.",
     ),
+    examples_source_weight: float = typer.Option(
+        None, "--examples-source-weight",
+        help="A multiplier (0.0-1.0) on the automatic, word-count-based weight your own --example/"
+        "--examples-file words already carry as a phonological source (syllable shape, cluster identity, "
+        "per-position frequency tiers) once their IPA is resolved -- not a replacement for that automatic "
+        "weight, just a way to turn it up or down. 1.0 (default) reproduces today's existing unconditional "
+        "behavior exactly; 0.0 drops their phonological influence entirely (e.g. words given only to fix "
+        "irregular forms). Only meaningful alongside resolved seed words.",
+    ),
     force_onset_exclude: list[str] = typer.Option(
         [], "--force-onset-exclude",
         help="Force a literal IPA symbol out of onset position entirely, guaranteed regardless of the normal "
@@ -723,6 +732,8 @@ def generate(
         traits = traits.model_copy(
             update={"phoneme_character_frequency_strictness": phoneme_character_frequency_strictness}
         )
+    if examples_source_weight is not None:
+        traits = traits.model_copy(update={"examples_source_weight": examples_source_weight})
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
     if syllable_splice_rate is not None:

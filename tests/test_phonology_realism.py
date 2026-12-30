@@ -1904,6 +1904,85 @@ def test_seed_structural_profile_never_lets_an_unrelated_multichar_phoneme_leak_
     assert "n" in profile.consonants and "z" in profile.consonants
 
 
+def test_seed_structural_profile_reads_cluster_identity_not_just_size():
+    pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
+    pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
+    examples = (SeedExample(gloss="x", form="x", ipa="stra"), SeedExample(gloss="y", form="y", ipa="stro"))
+    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    assert profile.attested_onset_triples == (("s", "t", "r"),)
+    # "tr" and "st" are both sub-runs of the same "str" onset run, not
+    # separately-occurring 2-consonant runs of their own -- only the
+    # actual length-2/3/4 runs observed are recorded, no sub-splitting.
+    assert profile.attested_onset_clusters == ()
+
+
+def test_seed_structural_profile_reads_frequency_tiers_and_average_syllables():
+    pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
+    pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
+    # "t" opens 5/6 words, "p" opens 1/6 -- a 5:1 share gap, clearly below
+    # the 0.3 "common" cutoff (1/5 = 0.2) but at/above the 0.1 "uncommon" one.
+    examples = tuple(SeedExample(gloss=f"t{i}", form="x", ipa="ta") for i in range(5)) + (
+        SeedExample(gloss="p", form="x", ipa="pa"),
+    )
+    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    assert profile.onset_frequency_tiers["very_common"] == ("t",)
+    assert profile.onset_frequency_tiers["uncommon"] == ("p",)
+    assert profile.core_vocabulary_average_syllables == pytest.approx(1.0)  # every word is monosyllabic
+
+
+def test_seed_structural_profile_coda_profile_distinguishes_sonorant_from_unrestricted():
+    pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
+    pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
+    sonorant_only = (SeedExample(gloss="a", form="a", ipa="man"), SeedExample(gloss="b", form="b", ipa="tol"))
+    profile, _ = phonology_gen._seed_structural_profile(sonorant_only, pool_c, pool_v, ())
+    assert profile.coda_profile == "sonorant"
+    mixed = sonorant_only + (SeedExample(gloss="c", form="c", ipa="tap"),)
+    profile2, _ = phonology_gen._seed_structural_profile(mixed, pool_c, pool_v, ())
+    assert profile2.coda_profile == "unrestricted"
+
+
+def test_seed_structural_profile_skips_a_vowelless_word_for_positional_stats_but_not_inventory():
+    pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
+    pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
+    examples = (SeedExample(gloss="a", form="a", ipa="ba"), SeedExample(gloss="b", form="b", ipa="ps"))
+    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    assert "p" in profile.consonants and "s" in profile.consonants  # still contributes raw symbols
+    assert profile.core_vocabulary_average_syllables == pytest.approx(1.0)  # "ps" excluded (no nucleus)
+
+
+def test_examples_source_weight_default_reproduces_todays_unconditional_fold_in():
+    examples = tuple(SeedExample(gloss=f"x{i}", form="x", ipa="stra") for i in range(5))
+    spec = GenerationSpec(prompt="p", seed=1, seed_examples=examples)  # default examples_source_weight=1.0
+    inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert structure.max_onset == 2  # the seed words' own "str" onset is folded in, unchanged from before
+
+
+def test_examples_source_weight_zero_disables_the_seed_structural_fold_in():
+    examples = tuple(SeedExample(gloss=f"x{i}", form="x", ipa="stra") for i in range(5))
+    spec = GenerationSpec(
+        prompt="p", seed=1, seed_examples=examples, traits=TraitProfile(examples_source_weight=0.0),
+    )
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert structure.max_onset == 1  # no cluster bias at all without the seed-words profile
+
+
+def test_examples_source_weight_scales_the_pull_monotonically():
+    def _rate(weight: float) -> float:
+        hits = 0
+        for seed in _DIRECTIONAL_SEEDS:
+            examples = tuple(SeedExample(gloss=f"x{i}", form="x", ipa="stra") for i in range(5))
+            spec = GenerationSpec(
+                prompt="p", seed=seed, seed_examples=examples,
+                traits=TraitProfile(examples_source_weight=weight),
+            )
+            _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
+            hits += structure.max_onset >= 2
+        return hits / len(_DIRECTIONAL_SEEDS)
+
+    assert _rate(0.0) <= _rate(0.5) <= _rate(1.0)
+    assert _rate(0.0) < _rate(1.0)
+
+
 def test_cluster_seed_words_increase_onset_cluster_presence():
     def _rate(examples: tuple[SeedExample, ...]) -> float:
         hits = 0

@@ -91,13 +91,23 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
 ## Seed words
 
 - **Structural bias from seed words is a simple per-word scan, not real phonological analysis.**
-  `_seed_structural_profile` reads only onset/coda cluster *size* (capped at 2) and whether a tone mark
-  is present -- not cluster *identity* (so a seed word with "str-" biases toward 2-consonant onsets in
-  general, not specifically toward "str"-shaped ones), not `vowel_harmony` (too little data in a
-  handful of seed words to detect systematic vowel-feature agreement reliably), and not word-frequency
-  tiers. A seed-word set with no tone-marked word mildly *suppresses* tonality (`ReferenceLanguageProfile.
-  tonal` has no "not curated" option, so the inference is always a hard True/False), even when that's not
-  the user's intent -- give at least one tone-marked seed word to avoid this.
+  `_seed_structural_profile` (roadmap section 6's phonology slice) reads onset/coda cluster *size*
+  (capped at 2 for the `max_onset`/`max_coda` fields themselves, though the underlying cluster-*identity*
+  lists below aren't), cluster *identity* (`attested_onset_clusters`/`_triples`/`_quads` and their coda-side
+  mirrors -- a seed word with "str-" now biases toward "str"-shaped onsets specifically, not just
+  "2-consonant onsets in general"), per-position word-type frequency tiers (`onset`/`nucleus`/
+  `coda_frequency_tiers`, bucketed by a stated share-of-max heuristic, not a corpus-calibrated one),
+  `core_vocabulary_average_syllables`, and whether a tone mark is present. Still **not** inferred:
+  `vowel_harmony` (too little data in a handful of seed words to detect systematic vowel-feature
+  agreement reliably), and nothing beyond phonology -- grammar/romanization/historical-affinity/
+  `typical_*` worldbuilding readings don't read this pseudo-profile at all, since it's local to
+  `generate_phonology`. `TraitProfile.examples_source_weight` (default `1.0`, same scale as a
+  `--source-language` weight) multiplies the whole profile's own automatic, word-count-based weight;
+  it scales the pull up or down but doesn't add per-axis confidence beyond what the tier-bucketing
+  heuristic itself already does. A seed-word set with no tone-marked word mildly *suppresses* tonality
+  (`ReferenceLanguageProfile.tonal` has no "not curated" option, so the inference is always a hard
+  True/False), even when that's not the user's intent -- give at least one tone-marked seed word to
+  avoid this.
 - **Spelling-convention inference from seed words only uses exact-length-matched words, never digraphs.**
   `_seed_orthography_profile` compares a seed word's own letter count against its IPA symbol count and
   abstains entirely when they don't match -- so a word spelled with any digraph, doubled letter, or

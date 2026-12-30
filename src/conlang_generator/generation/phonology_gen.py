@@ -46,6 +46,7 @@ surveys), not precise statistics.
 from __future__ import annotations
 
 import random
+from collections import Counter
 
 from conlang_generator.core.phonology import (
     Consonant,
@@ -1922,24 +1923,59 @@ def _seed_tokenizer_pool(
     return tuple(all_single_char_symbols | multi_char_candidates)
 
 
-def _consonant_run_lengths(tokens: tuple[str, ...], vowel_pool: tuple[str, ...]) -> list[int]:
-    """Every maximal run of non-vowel tokens in ``tokens``, as a list of
-    lengths, in order -- the last entry is the word-final (trailing) run,
+def _consonant_runs(tokens: tuple[str, ...], vowel_pool: tuple[str, ...]) -> list[tuple[str, ...]]:
+    """Every maximal run of non-vowel tokens in ``tokens``, as symbol
+    tuples, in order -- the last entry is the word-final (trailing) run,
     the only unambiguous *coda* signal; every earlier run is a plain
-    proxy for "this language tolerates a cluster this large somewhere"
-    (onset vs. the coda of the *previous* syllable is genuinely ambiguous
-    without a real syllabifier, which this project doesn't have -- a
-    deliberately rough signal, not a claim of correct syllabification)."""
-    runs = []
-    current = 0
+    proxy for "this language tolerates a cluster/onset this large/shaped
+    somewhere" (onset vs. the coda of the *previous* syllable is genuinely
+    ambiguous without a real syllabifier, which this project doesn't have
+    -- a deliberately rough signal, not a claim of correct
+    syllabification)."""
+    runs: list[tuple[str, ...]] = []
+    current: list[str] = []
     for token in tokens:
         if token in vowel_pool:
-            runs.append(current)
-            current = 0
+            runs.append(tuple(current))
+            current = []
         else:
-            current += 1
-    runs.append(current)
+            current.append(token)
+    runs.append(tuple(current))
     return runs
+
+
+def _consonant_run_lengths(tokens: tuple[str, ...], vowel_pool: tuple[str, ...]) -> list[int]:
+    """Just the lengths of ``_consonant_runs``' own runs -- kept as a
+    separate, narrower entry point since most callers only need the size,
+    not the symbol identity."""
+    return [len(run) for run in _consonant_runs(tokens, vowel_pool)]
+
+
+_SONORANT_MANNERS = {
+    Manner.NASAL, Manner.TAP, Manner.TRILL, Manner.LATERAL_APPROXIMANT, Manner.APPROXIMANT,
+}
+
+
+def _bucket_frequency_tiers(counts: Counter) -> dict[str, tuple[str, ...]]:
+    """Buckets a position's word-type counts (how many distinct seed words
+    use this symbol there) into the same ``very_common``/``common``/
+    ``uncommon``/``rare`` tier names ``ReferenceLanguageProfile.onset_
+    frequency_tiers`` (etc.) already uses, by each symbol's own share of
+    that position's max count: ``>=0.6`` very_common, ``>=0.3`` common,
+    ``>=0.1`` uncommon, else rare. A stated heuristic threshold, not a
+    corpus-calibrated one -- the same "simple scan, not real phonological
+    analysis" standard ``_seed_structural_profile``'s own docstring
+    already sets for this whole mechanism. Empty input returns empty
+    (abstains), same convention as every other optional profile field."""
+    if not counts:
+        return {}
+    max_count = max(counts.values())
+    tiers: dict[str, list[str]] = {"very_common": [], "common": [], "uncommon": [], "rare": []}
+    for symbol, count in counts.items():
+        share = count / max_count
+        tier = "very_common" if share >= 0.6 else "common" if share >= 0.3 else "uncommon" if share >= 0.1 else "rare"
+        tiers[tier].append(symbol)
+    return {tier: tuple(sorted(symbols)) for tier, symbols in tiers.items() if symbols}
 
 
 def _seed_structural_profile(
@@ -1961,7 +1997,23 @@ def _seed_structural_profile(
     regardless of this function). A deliberately rough, per-word linear
     scan -- not real phonological analysis -- consistent with this
     project's own tolerance for a simple, documented heuristic over a
-    precise one (see ``docs/LIMITATIONS.md``)."""
+    precise one (see ``docs/LIMITATIONS.md``).
+
+    Beyond the original onset/coda *size* + tonality signal, also reads
+    cluster *identity* (``attested_onset_clusters``/``_triples``/``_quads``
+    and their coda-side mirrors -- every non-final run is onset-like
+    signal, the trailing run alone is coda-like, same split
+    ``_consonant_runs`` already documents), per-position frequency tiers
+    (``onset``/``nucleus``/``coda_frequency_tiers``, word-type counts
+    bucketed via ``_bucket_frequency_tiers``), ``core_vocabulary_average_
+    syllables`` (mean vowel-token count per word), and refines
+    ``coda_profile`` to ``"sonorant"`` (instead of ``"unrestricted"``)
+    when every word's own trailing run is a single nasal/liquid/
+    approximant consonant. Everything else on the profile (tone detail
+    beyond the plain bool, stress, word order, historical affinities,
+    orthography, ``typical_*``) stays at the field default -- still
+    abstains, a handful of seed words carries no honest signal for any of
+    that."""
     # Same restricted tokenizer candidate set `generate_phonology` itself
     # uses for the exact same seed IPA (see `_seed_tokenizer_pool`'s own
     # docstring) -- without this, an unrelated global multi-character
@@ -1969,12 +2021,20 @@ def _seed_structural_profile(
     # character ones, the same mis-tokenization bug that function already
     # guards against for `must_include_consonants`/`must_include_vowels`.
     pool = _seed_tokenizer_pool(consonant_pool, vowel_pool, reference_profiles)
+    consonant_by_ipa = {c.ipa: c for c in ALL_CONSONANTS}
     max_onset = 1
     max_coda = 0
     has_coda = False
+    all_codas_sonorant = True
     tonal = False
     consonants: set[str] = set()
     vowels: set[str] = set()
+    onset_clusters: set[tuple[str, ...]] = set()
+    coda_clusters: set[tuple[str, ...]] = set()
+    onset_counts: Counter = Counter()
+    coda_counts: Counter = Counter()
+    nucleus_counts: Counter = Counter()
+    syllable_counts: list[int] = []
     resolved_count = 0
     for example in seed_examples:
         if example.ipa is None:
@@ -1985,24 +2045,55 @@ def _seed_structural_profile(
         vowels.update(t for t in tokens if t in vowel_pool)
         if any(mark in example.ipa for mark in TONE_DIACRITICS.values()):
             tonal = True
-        runs = _consonant_run_lengths(tokens, vowel_pool)
-        if not any(t in vowel_pool for t in tokens):
+        word_vowels = tuple(t for t in tokens if t in vowel_pool)
+        if not word_vowels:
             continue  # no nucleus at all -- nothing reliable to read a shape from
-        if runs[:-1]:
-            max_onset = max(max_onset, min(2, max(runs[:-1])))
-        if runs[-1] > 0:
+        runs = _consonant_runs(tokens, vowel_pool)
+        onset_runs, coda_run = runs[:-1], runs[-1]
+        if onset_runs:
+            max_onset = max(max_onset, min(2, max(len(run) for run in onset_runs)))
+        # `Counter.update` on a *set* counts each distinct symbol once per
+        # word (word-type productivity), not once per occurrence -- a
+        # symbol appearing in two separate runs of the same word (or twice
+        # within one run) must still only add 1 to its own word-type count.
+        onset_counts.update({symbol for run in onset_runs for symbol in run})
+        for run in onset_runs:
+            if len(run) >= 2:
+                onset_clusters.add(run)
+        if coda_run:
             has_coda = True
-            max_coda = max(max_coda, min(2, runs[-1]))
+            max_coda = max(max_coda, min(2, len(coda_run)))
+            coda_counts.update(set(coda_run))
+            if len(coda_run) >= 2:
+                coda_clusters.add(coda_run)
+            coda_consonant = consonant_by_ipa.get(coda_run[0]) if len(coda_run) == 1 else None
+            if coda_consonant is None or coda_consonant.manner not in _SONORANT_MANNERS:
+                all_codas_sonorant = False
+        nucleus_counts.update(set(word_vowels))
+        syllable_counts.append(len(word_vowels))
     if resolved_count == 0:
         return None
+    coda_profile = "sonorant" if has_coda and all_codas_sonorant else "unrestricted" if has_coda else "none"
     profile = ReferenceLanguageProfile(
         name="seed words",
         consonants=tuple(sorted(consonants)),
         vowels=tuple(sorted(vowels)),
-        coda_profile="unrestricted" if has_coda else "none",
+        coda_profile=coda_profile,
         max_onset=max_onset,
         max_coda=max_coda if has_coda else None,
         tonal=tonal,
+        attested_onset_clusters=tuple(sorted(c for c in onset_clusters if len(c) == 2)),
+        attested_onset_triples=tuple(sorted(c for c in onset_clusters if len(c) == 3)),
+        attested_onset_quads=tuple(sorted(c for c in onset_clusters if len(c) == 4)),
+        attested_coda_clusters=tuple(sorted(c for c in coda_clusters if len(c) == 2)),
+        attested_coda_triples=tuple(sorted(c for c in coda_clusters if len(c) == 3)),
+        attested_coda_quads=tuple(sorted(c for c in coda_clusters if len(c) == 4)),
+        onset_frequency_tiers=_bucket_frequency_tiers(onset_counts),
+        coda_frequency_tiers=_bucket_frequency_tiers(coda_counts),
+        nucleus_frequency_tiers=_bucket_frequency_tiers(nucleus_counts),
+        core_vocabulary_average_syllables=(
+            sum(syllable_counts) / len(syllable_counts) if syllable_counts else None
+        ),
     )
     weight = min(1.0, resolved_count / 5)
     return profile, weight
@@ -2026,8 +2117,14 @@ def generate_phonology(
     seed_structural = _seed_structural_profile(
         spec.seed_examples, consonant_symbol_pool, vowel_symbol_pool, reference_profiles
     )
-    if seed_structural is not None:
-        weighted_profiles = weighted_profiles + (seed_structural,)
+    # `examples_source_weight` is a multiplier on the profile's own
+    # automatic word-count-based weight, not a replacement for it --
+    # default 1.0 reproduces today's unconditional fold-in exactly; 0.0
+    # drops it entirely (seed words given only for irregular forms, not
+    # meant to bias phonology); values between scale the pull down.
+    if seed_structural is not None and traits.examples_source_weight > 0.0:
+        seed_profile, seed_weight = seed_structural
+        weighted_profiles = weighted_profiles + ((seed_profile, seed_weight * traits.examples_source_weight),)
     # Per-symbol combined weight across every contributing profile, summed
     # and capped at 1.0 -- the weighted stand-in for what used to be a flat
     # `reference_symbols: frozenset[str]` membership test. `_reference_
