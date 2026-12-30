@@ -56,7 +56,34 @@ word_class_deviation_rate: 0.03  # illustrative -- real Korean -da citation mark
 # environment, the same "needs live morphology this project doesn't have"
 # gap as Welsh mutation/Japanese rendaku/Arabic-Hebrew article
 # assimilation.
-word_level_phonology: korean_assimilation
+border_rules:
+  - substitutions:  # nasalization: an obstruent-stop coda -> its own nasal before a nasal onset
+      - {coda: p, onset: m, new_coda: m}
+      - {coda: p, onset: n, new_coda: m}
+      - {coda: t, onset: m, new_coda: n}
+      - {coda: t, onset: n, new_coda: n}
+      - {coda: k, onset: m, new_coda: "ŋ"}
+      - {coda: k, onset: n, new_coda: "ŋ"}
+  - substitutions:  # lateralization: /n/+/l/ or /l/+/n/ both converge on [l]+[l]
+      - {coda: n, onset: l, new_coda: l, new_onset: l}
+      - {coda: l, onset: n, new_onset: l}
+  - substitutions:  # tensification: a plain obstruent onset tenses after an obstruent-stop coda
+      - {coda: p, onset: p, new_onset: "pʼ"}
+      - {coda: p, onset: t, new_onset: "tʼ"}
+      - {coda: p, onset: k, new_onset: "kʼ"}
+      - {coda: p, onset: "tʃ", new_onset: "tʃʼ"}
+      - {coda: t, onset: p, new_onset: "pʼ"}
+      - {coda: t, onset: t, new_onset: "tʼ"}
+      - {coda: t, onset: k, new_onset: "kʼ"}
+      - {coda: t, onset: "tʃ", new_onset: "tʃʼ"}
+      - {coda: k, onset: p, new_onset: "pʼ"}
+      - {coda: k, onset: t, new_onset: "tʼ"}
+      - {coda: k, onset: k, new_onset: "kʼ"}
+      - {coda: k, onset: "tʃ", new_onset: "tʃʼ"}
+      - {coda: "tʃ", onset: p, new_onset: "pʼ"}
+      - {coda: "tʃ", onset: t, new_onset: "tʼ"}
+      - {coda: "tʃ", onset: k, new_onset: "kʼ"}
+      - {coda: "tʃ", onset: "tʃ", new_onset: "tʃʼ"}
 orthography:
   # Real Revised Romanization (the current official South Korean
   # standard) conventions, restricted to symbols this profile actually

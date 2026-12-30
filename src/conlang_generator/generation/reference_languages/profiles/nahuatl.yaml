@@ -7,12 +7,12 @@ coda_profile: unrestricted
 restricted_initial_consonants: ["lː", "tː", "kː"]  # geminates never open a word
 max_onset: 2
 restricted_coda_consonants: []
-# The generic "sonorant" coda_profile's own sonority filter (see
-# phonology_gen.py's _sonorant_or_glottal_symbols) would otherwise
-# legalize m/n/l/w/j/ʔ all as codas -- real Classical Nahuatl codas are
-# narrower, restricted to /l w j ʔ/ (Andrews; Karttunen); the nasals
-# m/n genuinely don't close a native syllable, so they're excluded here
-# even though they're sonority-legal in the abstract.
+# Left unrestricted (coda_profile: unrestricted above, not "sonorant" --
+# a stale comment claiming m/n were excluded here used to sit in this
+# spot; coda_frequency_tiers below already lists both as real, legal
+# codas, which is also exactly what border_rules' own nasal-place-
+# assimilation rule needs -- a coda that can never exist in the first
+# place has nothing for that rule to assimilate).
 tonal: false
 stress_pattern: penultimate
 stress_deviation_rate: 0.06  # illustrative -- real Classical Nahuatl has famously near-fixed penultimate stress (Andrews; Karttunen), with very few exceptions (vocative forms shift stress to the final syllable)
@@ -79,6 +79,21 @@ coda_frequency_tiers:
   common: ["ʔ", h, s, "ʃ", "tʃ", m, p, t]
   uncommon: [w, j, ts]
   rare: ["lː", "tː", "kː"]
+
+border_rules:
+  # Nasal Labialization (Research in Language 14:3, 2016, "Neutralization
+  # in Aztec Phonology"): a coda alveolar nasal /n/ surfaces as [m] before
+  # a following labial consonant, e.g. [am.pa:.kiʔ] (the privative prefix
+  # am-/an-'s own coda nasal realized as [m] before the root paki-'s
+  # initial /p/). The paper's own clearest attested surface form happens
+  # to sit at a prefix boundary, but states the rule itself as a general
+  # phonological environment ("every time it encounters an alveolar nasal
+  # before a labial consonant"), not one restricted to that boundary --
+  # so it's ported here as an ordinary word-internal border rule, same as
+  # every other rule in this pool.
+  - substitutions:
+      - {coda: n, onset: p, new_coda: m}
+      - {coda: n, onset: m, new_coda: m}
 
 attested_onset_clusters:
   # real clusters (labialized k written kw, ...)

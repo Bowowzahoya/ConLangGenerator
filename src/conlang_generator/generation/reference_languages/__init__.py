@@ -77,7 +77,9 @@ stress_pattern: ""                  # optional, defaults empty -- e.g. "penultim
 stress_deviation_rate: null         # optional, defaults null -- e.g. 0.15, how often a word deviates from that default
 stress_accent_marking: ""           # optional, defaults empty -- e.g. "irregular_only" (real Spanish's á/é/í/ó/ú)
 stress_driven_vowel_reduction: false  # optional, defaults false -- true for English/German/Dutch's own real synchronic schwa reduction
-word_level_phonology: ""            # optional, defaults empty -- e.g. "hindi_schwa_deletion", see generation/word_phonology.py
+border_rules: []                    # optional, defaults empty -- see generation/word_phonology.py and core/phonology.py's BorderRule
+  # - {delete_nucleus: "ə", delete_if_previous_closed: true, delete_if_word_final: true}   # Hindi schwa deletion
+  # - {substitutions: [{coda: k, onset: m, new_coda: "ŋ"}]}                                 # Korean nasalization (one pair of several)
 word_accent_realization: ""         # optional, defaults empty -- "glottalization" | "pitch" | "pitch_and_length", e.g. real Danish stød
 word_accent_pattern: ""             # optional, defaults empty -- e.g. "monosyllabic_heavy"
 word_accent_deviation_rate: null    # optional, defaults null -- e.g. 0.15
@@ -111,6 +113,7 @@ from pydantic import BaseModel, Field
 
 from conlang_generator.core.grammar import Alignment, WordClass, WordOrder
 from conlang_generator.core.lexicon import PartOfSpeech
+from conlang_generator.core.phonology import BorderRule
 from conlang_generator.core.romanization import JointSpelling, MuteSuffixRule, RomanizationRule
 from conlang_generator.core.traits import GRADED_TRAIT_FIELDS, TraitProfile
 
@@ -218,9 +221,11 @@ class ReferenceLanguageProfile(BaseModel, frozen=True):
     freshly-drawn ``tones`` sequence during generation (see
     ``generation.lexicon_gen.shift_high_tone_to_antepenult``), the same
     "any matched profile has this flag" unconditional gate
-    ``stress_driven_vowel_reduction``/``word_level_phonology`` above
-    already use, not a strictness-scaled probabilistic "kept" roll the
-    way a ``tone_sandhi`` *rule* gets. A deliberate simplification of a
+    ``stress_driven_vowel_reduction`` above already uses (``border_rules``
+    just below no longer shares this shape -- its own lottery is nudged by
+    strictness, not a flat "any matched profile" gate), not a strictness-
+    scaled probabilistic "kept" roll the way a ``tone_sandhi`` *rule* gets.
+    A deliberate simplification of a
     genuinely more intricate real system (the literature also documents
     an antepenult-vs-penult conditioning wrinkle and interaction with
     verb tense/aspect morphology this project doesn't model to that
@@ -541,26 +546,27 @@ class ReferenceLanguageProfile(BaseModel, frozen=True):
     only in a word's own non-stressed syllables, and only when "ə" is
     actually in this run's generated vowel inventory. Only consulted
     when ``source_language_strictness`` > 0."""
-    word_level_phonology: str = ""
-    """A named, holistic word-internal phonological rule that a per-symbol
+    border_rules: tuple[BorderRule, ...] = ()
+    """This language's own real, holistic cross-syllable-boundary rules
+    (assimilation, inherent-vowel deletion, ...) that a per-symbol
     romanization/adjacency rule can't express -- unlike every other axis
     on this profile, which conditions on at most one immediate neighbor,
-    this needs to scan a word's own full syllable sequence (e.g. real
+    these need to scan a word's own full syllable sequence (e.g. real
     Hindi schwa deletion depends on whether the *preceding* syllable is
-    itself closed, not just on this schwa's own immediate neighbor).
-    Dispatched by name in ``generation.word_phonology`` (``""`` -- the
-    default, most languages -- is a no-op); applied once, inside
-    ``word_builder.build_word``, to the freshly built syllable sequence,
-    *before* stress is assigned (schwa deletion can shorten a word by a
-    whole syllable, which stress assignment needs to already know about)
-    and before any word-class affix attaches (so e.g. Hindi's own "-nā"
-    infinitive suffix attaches to the already-reduced stem, matching real
-    "kar-nā" not "kara-nā"). Only consulted when
-    ``source_language_strictness`` > 0, the same gate
-    ``stress_driven_vowel_reduction`` above already uses -- this is real,
-    citable phonology, not a generic tendency, so it should only bias a
-    generation that's actually leaning toward this specific real
-    language."""
+    itself closed, not just on this schwa's own immediate neighbor). See
+    ``generation/word_phonology.py`` for the engine that executes a rule
+    and ``core/phonology.py``'s ``BorderRule`` for the data shape.
+
+    Unlike every other list-type field on this profile, a generated
+    language's own ``SyllableStructure.border_rules`` is *not* simply the
+    union of its matched source(s)' own entries here: ``generation/
+    phonology_gen.py``'s rule lottery treats every curated profile's rules
+    (this field, across the *entire* ``REFERENCE_LANGUAGES`` set) as one
+    shared candidate pool for every generation, matched or not, nudged
+    toward a matched source's own rules by ``source_language_strictness``
+    rather than restricted to them outright -- see its own docstring for
+    the full mechanism and why (confirmed with the user: not just a
+    bias for named sources, real typological color regardless)."""
     word_accent_realization: str = ""
     """Whether/how this language marks the binary word-accent contrast on
     its own stressed syllable -- ``""`` (the common case: most languages,
@@ -781,6 +787,17 @@ def _load_profile(path: Path) -> ReferenceLanguageProfile:
 REFERENCE_LANGUAGES: tuple[ReferenceLanguageProfile, ...] = tuple(
     _load_profile(path) for path in sorted(_PROFILES_DIR.glob("*.yaml"))
 )
+
+BORDER_RULE_POOL: tuple[tuple[str, BorderRule], ...] = tuple(
+    (profile.name, rule) for profile in REFERENCE_LANGUAGES for rule in profile.border_rules
+)
+"""``generation/phonology_gen.py``'s rule-lottery candidate pool -- every
+curated profile's own ``border_rules``, flattened, paired with the
+profile name that declared it (so the lottery can nudge toward a matched
+source's own entries). Built once at import time; adding a language with
+its own real border phenomenon grows this automatically, no other code
+change needed -- the same "add a file" promise this module's own docstring
+already makes for every other axis."""
 
 
 def match_profiles(names: tuple[str, ...]) -> tuple[ReferenceLanguageProfile, ...]:

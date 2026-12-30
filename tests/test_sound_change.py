@@ -1276,10 +1276,15 @@ def test_a_reformed_symbol_still_changes_a_word_whose_own_sound_never_moved():
     # `word_builder._build_onset`/`_build_coda`/`_choose_nucleus` were
     # rewritten to draw from one flat weighted pool instead of a cascade
     # of independent cluster-vs-single rolls, changing how many `rng`
-    # draws each syllable consumes -- `_base_language`'s own seed=16
-    # stays fixed, this is `evolve_language`'s own seed.)
+    # draws each syllable consumes. Re-found again, seed=2 -> 10, after
+    # roadmap section 5's syllable-border-rule lottery added a new
+    # per-language `rng` draw to `generate_phonology` itself. Re-found
+    # again, seed=10 -> 21, after roadmap section 5's follow-up survey
+    # pass ported four more border rules, growing the lottery's own
+    # candidate pool -- in all cases `_base_language`'s own seed=16 stays
+    # fixed, this is `evolve_language`'s own seed.)
     base = _base_language()
-    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=2)
+    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=21)
     touched = [
         (old, new)
         for old, new in zip(base.lexicon.entries, evolved.lexicon.entries)

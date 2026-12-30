@@ -49,6 +49,7 @@ import random
 from collections import Counter
 
 from conlang_generator.core.phonology import (
+    BorderRule,
     Consonant,
     LexicalToneSandhiRule,
     Manner,
@@ -65,8 +66,10 @@ from conlang_generator.core.phonology import (
     WordAccentSystem,
 )
 from conlang_generator.core.spec import GenerationSpec, SeedExample
+from conlang_generator.core.traits import TraitProfile
 from conlang_generator.generation import ipa_tokenizer, sonority, word_accent_gen
 from conlang_generator.generation.reference_languages import (
+    BORDER_RULE_POOL,
     FREQUENCY_TIER_WEIGHTS,
     ReferenceLanguageProfile,
     match_profiles,
@@ -2137,6 +2140,68 @@ def _seed_structural_profile(
     return profile, weight
 
 
+_BORDER_RULE_BASELINE_RATE = 0.08
+"""Illustrative, not a corpus statistic (same honesty standard as every
+other curated rate in this project) -- a sourceless, or unrelated-source,
+generation still has roughly a 1-in-12 shot at any *one* candidate rule
+from the full curated pool, so most such generations end up with 0,
+occasionally 1 -- matching how rare a whole holistic word-level border
+phenomenon actually is cross-linguistically, while still honoring "not
+just for source languages" literally (see ``TraitProfile.syllable_border_
+rule_count``'s own docstring -- confirmed with the user)."""
+
+
+def _select_border_rules(
+    rng: random.Random, weighted_profiles: WeightedProfiles, traits: TraitProfile
+) -> tuple[BorderRule, ...]:
+    """Roadmap section 5's rule lottery -- stage 1 of 3 (see ``word_
+    builder.build_word``/``word_phonology.apply`` for stages 2/3), run
+    once per generated language (not re-rolled per word -- see
+    ``SyllableStructure.border_rules``'s own docstring): every curated
+    ``reference_languages`` profile's own ``border_rules``, flattened into
+    ``BORDER_RULE_POOL``, is a candidate for *any* generation -- not
+    restricted to this run's own matched source(s), unlike every other
+    list-type profile field (confirmed with the user: real typological
+    color regardless of whether a source is named). A candidate's
+    selection weight starts at the shared baseline above and is nudged
+    toward certainty by ``traits.syllable_border_selection_strictness``
+    when its own origin profile is among this run's matched, weighted
+    source(s) -- its own dedicated dial, deliberately *not* a reuse of
+    ``source_language_strictness`` (confirmed with the user: don't reuse a
+    dial for a related-but-distinct concern) or of ``syllable_border_
+    strictness`` (a different layer entirely, stage 2 -- see its own
+    docstring).
+
+    ``traits.syllable_border_rule_count`` left ``None`` (the default) --
+    each candidate rolls independently; the resulting count is itself the
+    "random... dial for the number of rules" the user asked for, no count
+    parameter needed at all. Set explicitly -- a weighted sample *without*
+    replacement over the same pool (clamped to the pool's own actual size
+    when asked for more than exists); the pool is tiny, so a plain
+    shrinking-list loop is simplest and plenty fast, no need for a fancier
+    reservoir algorithm."""
+    origin_weight = {profile.name: weight for profile, weight in weighted_profiles}
+
+    def lottery_weight(origin: str) -> float:
+        return biased_probability(
+            _BORDER_RULE_BASELINE_RATE,
+            traits.syllable_border_selection_strictness * origin_weight.get(origin, 0.0),
+        )
+
+    if traits.syllable_border_rule_count is not None:
+        pool = list(BORDER_RULE_POOL)
+        count = min(traits.syllable_border_rule_count, len(pool))
+        selected: list[BorderRule] = []
+        for _ in range(count):
+            weights = [lottery_weight(origin) for origin, _ in pool]
+            if not any(weights):
+                break
+            index = rng.choices(range(len(pool)), weights=weights)[0]
+            selected.append(pool.pop(index)[1])
+        return tuple(selected)
+    return tuple(rule for origin, rule in BORDER_RULE_POOL if rng.random() < lottery_weight(origin))
+
+
 def generate_phonology(
     rng: random.Random, spec: GenerationSpec
 ) -> tuple[PhonemeInventory, SyllableStructure, ToneSystem, WordAccentSystem]:
@@ -2564,6 +2629,7 @@ def generate_phonology(
         onset_cluster_multipliers=onset_cluster_multipliers,
         coda_cluster_multipliers=coda_cluster_multipliers,
         vowel_harmony=vowel_harmony,
+        border_rules=_select_border_rules(rng, weighted_profiles, traits),
     )
 
     tonal_probability = (

@@ -482,8 +482,7 @@ def build_word(
     word_accent_strictness: float = 0.0,
     word_accent_length_rate: float | None = None,
     word_accent_window: int | None = None,
-    word_level_phonology: str = "",
-    word_level_phonology_strictness: float = 0.0,
+    syllable_border_strictness: float | None = None,
     prebuilt_syllables: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] | None = None,
 ) -> str:
     """``stress_pattern``/``stress_deviation_rate``/``stress_strictness``
@@ -502,18 +501,23 @@ def build_word(
     ``stress_gen.STRESS_MARK`` prepended to the stressed syllable's own
     onset.
 
-    ``word_level_phonology`` (this run's matched
-    ``ReferenceLanguageProfile.word_level_phonology`` -- see its own
-    docstring) runs first, right after every syllable's own
-    ``(onset, nucleus, coda)`` is chosen and before anything downstream
-    reads ``num_syllables`` again -- see ``word_phonology.py`` for the
-    actual rules (Hindi schwa deletion, Bengali's own narrower word-final
-    counterpart). Gated by one all-or-nothing roll against
-    ``word_level_phonology_strictness`` per word, not a per-syllable rate
-    the way ``reduce_unstressed_vowels`` below is -- this is real,
-    citable phonology that always applies to a real word meeting its
-    environment, not a generic tendency to lean into more at higher
-    strictness.
+    ``structure.border_rules`` (this language's own syllable-border rule
+    set, already resolved once by ``phonology_gen``'s own rule lottery over
+    the *entire* curated pool, stage 1 of 3 -- see its own docstring, not
+    just this run's matched source(s)) runs first, right after every
+    syllable's own ``(onset, nucleus, coda)`` is chosen and before anything
+    downstream reads ``num_syllables`` again -- see ``word_phonology.py``
+    for the engine (Hindi-shaped nucleus deletion, Korean-shaped cross-
+    syllable substitution). Each rule is gated by its own independent all-
+    or-nothing roll per word (stage 2), not a per-syllable rate the way
+    ``reduce_unstressed_vowels`` below is -- this is real, citable phonology
+    that always applies to a real word meeting its environment, not a
+    generic tendency to lean into more at higher strictness. The roll's
+    own rate is ``syllable_border_strictness`` when given; left ``None``
+    (the default), each rule uses its own curated ``BorderRule.default_
+    strictness`` instead (most are ``1.0`` -- always fires), so an
+    unset dial still reproduces each rule's own real-world reliability
+    rather than silently never firing.
 
     ``reduce_unstressed_vowels`` (this run's matched
     ``ReferenceLanguageProfile.stress_driven_vowel_reduction`` -- see
@@ -581,19 +585,25 @@ def build_word(
             syllables.append((onset, nucleus, coda))
             prev_coda_final = coda[-1] if coda else None
     marks = tone_marks or ("",) * num_syllables
-    if word_level_phonology and rng.random() < word_level_phonology_strictness:
-        # Before stress is assigned (this can shorten the word by a whole
-        # syllable, which the stress rule needs to already see) and before
-        # any word-class affix attaches (see word_phonology.py's own
-        # docstring for why). Gated by a single per-word roll, the same
+    eligible_border_rules = tuple(
+        r
+        for r in structure.border_rules
+        if rng.random() < (syllable_border_strictness if syllable_border_strictness is not None else r.default_strictness)
+    )
+    if eligible_border_rules:
+        # Before stress is assigned (deletion can shorten the word by a
+        # whole syllable, which the stress rule needs to already see) and
+        # before any word-class affix attaches (see word_phonology.py's
+        # own docstring for why). Each of this language's own resolved
+        # rules gets its own independent per-word roll here, the same
         # "certain at strictness 1.0, a no-op at 0.0" shape every other
         # probabilistic reference-language bias in this project already
         # uses -- unlike `reduce_unstressed_vowels` below, this is real,
         # citable phonology (Hindi schwa deletion *always* applies to a
         # real word that meets its environment), not a generic tendency,
-        # so it's an all-or-nothing draw per word rather than a per-vowel
-        # rate.
-        syllables = word_phonology.apply(syllables, word_level_phonology, structure)
+        # so it's an all-or-nothing draw per word per rule rather than a
+        # per-vowel rate.
+        syllables = word_phonology.apply(syllables, eligible_border_rules, structure)
         num_syllables = len(syllables)
         marks = marks[:num_syllables] + ("",) * max(0, num_syllables - len(marks))
     # A monosyllable's own single syllable is trivially "the stressed

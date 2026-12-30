@@ -640,6 +640,42 @@ onset_cluster_multipliers:
 `--cluster-frequency-strictness 0.0` (the default) leaves this list empty --
 every legal cluster keeps its plain symbol-product weight, same as today.
 
+Roadmap section 5 ("Syllable border effects"): real cross-syllable
+phenomena (Hindi/Bengali-shaped inherent-vowel deletion, Korean-shaped
+nasalization/lateralization/tensification), now data-driven and selected
+through a three-stage lottery across the *entire* curated pool, not just a
+named source's own rules. `--syllable-border-selection-strictness` (stage 1
+-- which rules a language has at all) nudges the lottery toward a matched
+source's own rules; unset (default `0.0`) means naming a source gets no
+extra pull, deliberately -- it's its own dial, not a reuse of
+`--source-language-strictness`:
+
+```bash
+conlang generate --prompt "a test language" --name kor-border --seed 1 \
+  --source-language Korean --strictness 0.0 --llm fake --syllable-border-selection-strictness 1.0
+```
+
+```yaml
+# saved phonology.yaml
+border_rules:
+- substitutions: [...]  # nasalization
+- substitutions: [...]  # lateralization
+- substitutions: [...]  # tensification
+```
+
+`--syllable-border-rule-count` pins an exact count instead of letting each
+candidate roll independently (clamped to the pool's actual size when asked
+for more than exists). `--syllable-border-strictness` is stage 2 -- how
+often each *selected* rule actually fires on a word whose structure meets
+its trigger. Unset (default) uses each rule's own curated real-world
+reliability individually (every rule ported so far defaults to `1.0` --
+these are citable phenomena that always apply to a word meeting their
+environment, not a vague tendency); an explicit value overrides every
+selected rule uniformly instead. A sourceless generation still occasionally
+picks up a rule from the pool at a low baseline rate (confirmed: "not just
+for source languages"), while staying rare for anyone not matching that
+rule's own origin language.
+
 Seed words also bias *spelling*, but only for a word whose own letter count
 exactly matches its own sound count (no digraph guessing -- a word like "sh"
 for one sound would misread as two separate letter rules, so it's skipped

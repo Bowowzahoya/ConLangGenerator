@@ -554,6 +554,7 @@ def build_pending_word(
     source_language_weights: tuple[float, ...] = (),
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
+    syllable_border_strictness: float | None = None,
 ) -> PendingWord | LexicalEntry:
     """Build candidate forms deterministically -- everything ``propose_word``
     does short of the final pick. Returns a finished ``LexicalEntry``
@@ -660,7 +661,15 @@ def build_pending_word(
     if not reference_profiles and rng.random() < biased_probability(0.0, vowel_reduction_affinity):
         reduce_unstressed_vowels = True
         reduction_strictness = max(strictness, abs(vowel_reduction_affinity))
-    word_level_phonology = next((p.word_level_phonology for p in reference_profiles if p.word_level_phonology), "")
+    # `structure.border_rules` is already this language's own resolved rule
+    # set (phonology_gen's own rule lottery, run once, not per word) --
+    # `syllable_border_strictness` passes straight through to `build_word`
+    # unresolved; `None` means "each rule uses its own curated default_
+    # strictness", not "inherit the global dial" (see TraitProfile.
+    # syllable_border_strictness's own docstring -- deliberately not the
+    # same "None inherits strictness" shape `cluster_inventory_strictness`
+    # uses, confirmed with the user: don't reuse a dial/fallback shape for
+    # a related-but-distinct concern).
 
     tones: tuple = ()
     tone_marks: tuple[str, ...] = ()
@@ -698,7 +707,7 @@ def build_pending_word(
             word_accent_realization=word_accent_system.realization, word_accent_pattern=word_accent_pattern,
             word_accent_deviation_rate=word_accent_deviation_rate, word_accent_strictness=strictness,
             word_accent_length_rate=word_accent_length_rate, word_accent_window=word_accent_window,
-            word_level_phonology=word_level_phonology, word_level_phonology_strictness=strictness,
+            syllable_border_strictness=syllable_border_strictness,
             prebuilt_syllables=spliced.syllables if spliced is not None else None,
         )
         if word not in seen:
@@ -755,6 +764,7 @@ def propose_word(
     source_language_weights: tuple[float, ...] = (),
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
+    syllable_border_strictness: float | None = None,
 ) -> LexicalEntry:
     """Build candidate forms deterministically (``build_pending_word``),
     then pick one -- via a uniform seeded-rng pick by default
@@ -770,6 +780,7 @@ def propose_word(
         word_length_preference=word_length_preference, vowel_reduction_affinity=vowel_reduction_affinity,
         source_language_weights=source_language_weights, syllable_splice_rate=syllable_splice_rate,
         syllable_splice_deviation_rate=syllable_splice_deviation_rate,
+        syllable_border_strictness=syllable_border_strictness,
     )
     if isinstance(pending, LexicalEntry):
         return pending

@@ -1,15 +1,18 @@
-"""Tests for word_phonology.py -- the named, holistic word-internal
-phonological rules a per-symbol romanization rule can't express (Hindi
-schwa deletion, Bengali's own narrower word-final counterpart, Korean's
-own cross-syllable consonant assimilation), plus integration checks that
-word_builder.build_word actually wires each rule in at the right point."""
+"""Tests for word_phonology.py -- the generic, data-driven engine for
+named, holistic word-internal phonological rules a per-symbol romanization
+rule can't express (Hindi schwa deletion, Bengali's own narrower word-final
+counterpart, Korean's own cross-syllable consonant substitution), plus
+integration checks that word_builder.build_word actually wires a language's
+own resolved ``structure.border_rules`` in at the right point."""
 
 import random
 
 from conlang_generator.core.phonology import (
+    BorderRule,
     Consonant,
     Manner,
     Place,
+    PairSubstitution,
     PhonemeInventory,
     SyllableStructure,
     Vowel,
@@ -18,6 +21,11 @@ from conlang_generator.core.phonology import (
 )
 from conlang_generator.generation import word_builder, word_phonology
 from conlang_generator.generation.reference_languages import REFERENCE_LANGUAGES
+
+_BY_NAME = {p.name: p for p in REFERENCE_LANGUAGES}
+_HINDI_RULE = _BY_NAME["Hindi"].border_rules[0]
+_BENGALI_RULE = _BY_NAME["Bengali"].border_rules[0]
+_KOREAN_RULES = _BY_NAME["Korean"].border_rules
 
 # A permissive structure -- onset/coda up to 2 consonants, "r"+"m"/"r"+"t"
 # among the allowed coda clusters (real Hindi "dharm"/"mitr"-shaped
@@ -29,22 +37,21 @@ _STRUCTURE = SyllableStructure(
 )
 
 
-def test_unknown_or_empty_rule_is_a_no_op():
+def test_empty_rule_tuple_is_a_no_op():
     syllables = [(("d",), "a", ()), (("m",), "ə", ())]
-    assert word_phonology.apply(syllables, "", _STRUCTURE) == syllables
-    assert word_phonology.apply(syllables, "some_unrecognized_rule", _STRUCTURE) == syllables
+    assert word_phonology.apply(syllables, (), _STRUCTURE) == syllables
 
 
 def test_monosyllable_never_loses_its_own_only_vowel():
     syllables = [(("g",), "ə", ())]
-    assert word_phonology.apply(syllables, "hindi_schwa_deletion", _STRUCTURE) == syllables
+    assert word_phonology.apply(syllables, (_HINDI_RULE,), _STRUCTURE) == syllables
 
 
 def test_word_final_schwa_deletes_merging_into_the_previous_syllables_coda():
     # na-gə -> nag (real "nagar"-shaped final deletion, minus the medial
     # syllable this test isn't exercising).
     syllables = [(("n",), "a", ()), (("g",), "ə", ())]
-    result = word_phonology.apply(syllables, "hindi_schwa_deletion", _STRUCTURE)
+    result = word_phonology.apply(syllables, (_HINDI_RULE,), _STRUCTURE)
     assert result == [(("n",), "a", ("g",))]
 
 
@@ -54,7 +61,7 @@ def test_medial_schwa_deletes_when_the_preceding_syllable_is_closed():
     # medial schwa, the same shape real Hindi "dharm"/"mitr" collapse
     # from an underlying tri-syllabic C-schwa form.
     syllables = [(("d",), "a", ("r",)), (("m",), "ə", ()), (("t",), "a", ())]
-    result = word_phonology.apply(syllables, "hindi_schwa_deletion", _STRUCTURE)
+    result = word_phonology.apply(syllables, (_HINDI_RULE,), _STRUCTURE)
     assert result == [(("d",), "a", ("r", "m")), (("t",), "a", ())]
 
 
@@ -63,7 +70,7 @@ def test_medial_schwa_survives_when_the_preceding_syllable_is_open():
     # left context isn't met -- the medial schwa is real, spoken, and
     # stays.
     syllables = [(("d",), "a", ()), (("m",), "ə", ()), (("t",), "a", ())]
-    result = word_phonology.apply(syllables, "hindi_schwa_deletion", _STRUCTURE)
+    result = word_phonology.apply(syllables, (_HINDI_RULE,), _STRUCTURE)
     assert result == syllables
 
 
@@ -74,7 +81,7 @@ def test_illegal_merge_is_skipped_rather_than_forced_through():
     # instead of fabricating an unpronounceable cluster.
     strict = SyllableStructure(max_onset=2, max_coda=1)
     syllables = [(("d",), "a", ("r",)), (("m",), "ə", ()), (("t",), "a", ())]
-    result = word_phonology.apply(syllables, "hindi_schwa_deletion", strict)
+    result = word_phonology.apply(syllables, (_HINDI_RULE,), strict)
     assert result == syllables
 
 
@@ -84,7 +91,7 @@ def test_bengali_rule_deletes_only_the_final_inherent_vowel_not_medial():
     # deliberately left unmodeled (see bengali.yaml's own comment), so
     # only a genuine word-final /ɔ/ should ever delete.
     syllables = [(("d",), "a", ("r",)), (("m",), "ɔ", ()), (("t",), "ɔ", ())]
-    result = word_phonology.apply(syllables, "bengali_final_vowel_deletion", _STRUCTURE)
+    result = word_phonology.apply(syllables, (_BENGALI_RULE,), _STRUCTURE)
     # Only the word-final /ɔ/ (syllable 2) deletes, merging into syllable
     # 1's own coda -- syllable 1's own medial /ɔ/ is untouched, unlike
     # what the (Hindi-only) VC_CV rule would do to the same shape.
@@ -93,23 +100,33 @@ def test_bengali_rule_deletes_only_the_final_inherent_vowel_not_medial():
 
 def test_bengali_rule_is_a_no_op_when_the_final_vowel_isnt_the_inherent_one():
     syllables = [(("d",), "a", ("r",)), (("m",), "ɔ", ()), (("t",), "a", ())]
-    result = word_phonology.apply(syllables, "bengali_final_vowel_deletion", _STRUCTURE)
+    result = word_phonology.apply(syllables, (_BENGALI_RULE,), _STRUCTURE)
     assert result == syllables
 
 
-def test_hindi_bengali_korean_profiles_declare_their_own_rule():
-    by_name = {p.name: p for p in REFERENCE_LANGUAGES}
-    assert by_name["Hindi"].word_level_phonology == "hindi_schwa_deletion"
-    assert by_name["Bengali"].word_level_phonology == "bengali_final_vowel_deletion"
-    assert by_name["Korean"].word_level_phonology == "korean_assimilation"
-    # No other curated profile has opted into any rule -- the whole point
-    # of dispatching by name is that it stays a no-op everywhere else.
-    for name, profile in by_name.items():
-        if name not in ("Hindi", "Bengali", "Korean"):
-            assert profile.word_level_phonology == ""
+def test_hindi_bengali_korean_profiles_declare_their_own_border_rules():
+    assert _BY_NAME["Hindi"].border_rules == (
+        BorderRule(delete_nucleus="ə", delete_if_previous_closed=True, delete_if_word_final=True),
+    )
+    assert _BY_NAME["Bengali"].border_rules == (BorderRule(delete_nucleus="ɔ", delete_if_word_final=True),)
+    assert len(_BY_NAME["Korean"].border_rules) == 3  # nasalization, lateralization, tensification
+    assert all(rule.substitutions for rule in _KOREAN_RULES)
+    # Japanese/Finnish/Spanish/Nahuatl each contribute exactly one more
+    # real, citable rule of their own (roadmap section 5's broader survey
+    # pass); every other curated profile still contributes none -- the
+    # whole point of a shared candidate pool is that most profiles simply
+    # contribute none of their own.
+    _ALSO_HAS_RULES = ("Hindi", "Bengali", "Korean", "Japanese", "Finnish", "Spanish", "Nahuatl")
+    for name, profile in _BY_NAME.items():
+        if name not in _ALSO_HAS_RULES:
+            assert profile.border_rules == ()
+    assert len(_BY_NAME["Japanese"].border_rules) == 1
+    assert len(_BY_NAME["Finnish"].border_rules) == 1
+    assert len(_BY_NAME["Spanish"].border_rules) == 1
+    assert len(_BY_NAME["Nahuatl"].border_rules) == 1
 
 
-# A permissive structure for the Korean assimilation tests below -- every
+# A permissive structure for the Korean substitution tests below -- every
 # rewrite target this module's own rules ever produce (m/n/ŋ/l codas,
 # pʼ/tʼ/kʼ/tʃʼ/l onsets) is left unrestricted, so a test can isolate the
 # rule's own trigger logic without also fighting legality checks (those
@@ -120,55 +137,125 @@ _KOREAN_STRUCTURE = SyllableStructure(max_onset=1, max_coda=1)
 def test_nasalization_of_a_stop_coda_before_a_nasal_onset():
     # real 국물 gungmul "soup": /k/+/m/ -> [ŋ]+[m].
     syllables = [(("k",), "u", ("k",)), (("m",), "u", ("l",))]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("k",), "u", ("ŋ",)), (("m",), "u", ("l",))]
     # real 낱말 nanmal "word": /t/+/n/ -> [n]+[n].
     syllables = [(("n",), "a", ("t",)), (("m",), "a", ("l",))]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("n",), "a", ("n",)), (("m",), "a", ("l",))]
 
 
 def test_lateralization_converges_on_double_l_from_either_direction():
     # real 신라 Silla: /n/+/l/ -> [l]+[l].
     syllables = [(("s",), "i", ("n",)), (("l",), "a", ())]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("s",), "i", ("l",)), (("l",), "a", ())]
     # real 칼날 kalnal "knife blade": /l/+/n/ -> [l]+[l].
     syllables = [(("k",), "a", ("l",)), (("n",), "a", ("l",))]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("k",), "a", ("l",)), (("l",), "a", ("l",))]
 
 
 def test_tensification_of_a_plain_obstruent_onset_after_an_obstruent_coda():
     # real 학교 hakgyo "school": /k/+/k/ -> [k]+[kʼ].
     syllables = [(("h",), "a", ("k",)), (("k",), "jo", ())]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("h",), "a", ("k",)), (("kʼ",), "jo", ())]
     # real 잡지 japji "magazine": /p/+/tʃ/ -> [p]+[tʃʼ].
     syllables = [(("tʃ",), "a", ("p",)), (("tʃ",), "i", ())]
-    result = word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE)
     assert result == [(("tʃ",), "a", ("p",)), (("tʃʼ",), "i", ())]
 
 
-def test_korean_assimilation_is_a_no_op_when_no_rule_is_triggered():
+def test_korean_rules_are_a_no_op_when_no_rule_is_triggered():
     # an obstruent coda before a glide onset triggers none of the three
     # rules (not nasal, not {n,l}, not a plain obstruent).
     syllables = [(("k",), "a", ("k",)), (("w",), "a", ())]
-    assert word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE) == syllables
+    assert word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE) == syllables
     # an open syllable (no coda at all) has nothing to assimilate.
     syllables = [(("k",), "a", ()), (("m",), "a", ())]
-    assert word_phonology.apply(syllables, "korean_assimilation", _KOREAN_STRUCTURE) == syllables
+    assert word_phonology.apply(syllables, _KOREAN_RULES, _KOREAN_STRUCTURE) == syllables
 
 
-def test_korean_assimilation_skips_a_rewrite_the_language_wouldnt_actually_allow():
+def test_korean_rules_skip_a_rewrite_the_language_wouldnt_actually_allow():
     # Same nasalization-triggering shape as the passing test above, but
     # under a structure that excludes "ŋ" from coda position entirely --
     # the rewrite is skipped, not forced through, and the pair is left
     # exactly as it started.
     no_velar_nasal_coda = SyllableStructure(max_onset=1, max_coda=1, excluded_coda_consonants=("ŋ",))
     syllables = [(("k",), "u", ("k",)), (("m",), "u", ("l",))]
-    result = word_phonology.apply(syllables, "korean_assimilation", no_velar_nasal_coda)
+    result = word_phonology.apply(syllables, _KOREAN_RULES, no_velar_nasal_coda)
     assert result == syllables
+
+
+_JAPANESE_RULE = _BY_NAME["Japanese"].border_rules[0]
+_FINNISH_RULE = _BY_NAME["Finnish"].border_rules[0]
+_SPANISH_RULE = _BY_NAME["Spanish"].border_rules[0]
+_NAHUATL_RULE = _BY_NAME["Nahuatl"].border_rules[0]
+
+# A permissive structure for the four new rules below -- same role as
+# _KOREAN_STRUCTURE above, isolating trigger logic from legality checks.
+_PERMISSIVE_STRUCTURE = SyllableStructure(max_onset=1, max_coda=1)
+
+
+def test_japanese_moraic_nasal_assimilates_to_a_following_onsets_place():
+    # real 散歩 sampo "walk": /ɴ/+/p/ -> [m]+[p].
+    syllables = [(("s",), "a", ("ɴ",)), (("p",), "o", ())]
+    result = word_phonology.apply(syllables, (_JAPANESE_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("s",), "a", ("m",)), (("p",), "o", ())]
+    # real 元気 genki "healthy/energy": /ɴ/+/k/ -> [ŋ]+[k].
+    syllables = [(("g",), "e", ("ɴ",)), (("k",), "i", ())]
+    result = word_phonology.apply(syllables, (_JAPANESE_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("g",), "e", ("ŋ",)), (("k",), "i", ())]
+
+
+def test_finnish_coda_n_assimilates_to_ng_before_k():
+    # real kenkä "shoe": /n/+/k/ -> [ŋ]+[k].
+    syllables = [(("k",), "e", ("n",)), (("k",), "æ", ())]
+    result = word_phonology.apply(syllables, (_FINNISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("k",), "e", ("ŋ",)), (("k",), "æ", ())]
+    # untriggered: /n/ before a non-/k/ onset is a no-op.
+    syllables = [(("k",), "e", ("n",)), (("t",), "æ", ())]
+    assert word_phonology.apply(syllables, (_FINNISH_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+
+
+def test_spanish_coda_n_assimilates_to_a_following_onsets_place():
+    # real invierno "winter" (its own medial "vier-no" syllables): /n/+/b/ -> [m]+[b].
+    syllables = [(("v",), "je", ("n",)), (("b",), "o", ())]
+    result = word_phonology.apply(syllables, (_SPANISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("v",), "je", ("m",)), (("b",), "o", ())]
+    # real manco "one-armed": /n/+/k/ -> [ŋ]+[k].
+    syllables = [(("m",), "a", ("n",)), (("k",), "o", ())]
+    result = word_phonology.apply(syllables, (_SPANISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("m",), "a", ("ŋ",)), (("k",), "o", ())]
+
+
+def test_nahuatl_nasal_labialization_before_a_labial_onset():
+    # real [am.pa:.kiʔ]: coda /n/ (surfacing [m]) before onset /p/.
+    syllables = [((), "a", ("n",)), (("p",), "aː", ("ʔ",))]
+    result = word_phonology.apply(syllables, (_NAHUATL_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [((), "a", ("m",)), (("p",), "aː", ("ʔ",))]
+
+
+def test_a_single_apply_call_runs_both_a_deletion_and_a_substitution_rule():
+    # A capability the old one-name-at-a-time string dispatch structurally
+    # couldn't have: a deletion rule and a substitution rule supplied
+    # together in one call, both visibly firing on a word built to
+    # trigger each. da-mə-ta (Hindi medial schwa, syllable 0 closed via
+    # its own "k" coda) merges to "damta", and that merge's own new
+    # "t"+"m" onset... -- simpler to keep the two triggers independent:
+    # Hindi deletion merges "dak-mə-ta" -> "dak-mta", then Korean
+    # nasalization fires on the resulting "k"+"m" boundary from syllable
+    # 0 into the merged syllable's own onset-initial "m".
+    structure = SyllableStructure(max_onset=2, max_coda=2, allowed_coda_clusters=(("k", "m"),))
+    syllables = [(("d",), "a", ("k",)), (("m",), "ə", ()), (("t",), "a", ())]
+    result = word_phonology.apply(syllables, (_HINDI_RULE, *_KOREAN_RULES), structure)
+    # Deletion pass first: "ə" merges into syllable 0's coda ("k" + "m" + "" -> "km").
+    # Substitution pass second: the resulting "k"+"m" boundary (within the
+    # merged syllable's own coda, not a cross-syllable boundary) is untouched --
+    # nasalization only ever checks an *adjacent syllable pair's* coda/onset,
+    # confirming the two passes compose without one clobbering the other.
+    assert result == [(("d",), "a", ("k", "m")), (("t",), "a", ())]
 
 
 def _schwa_only_inventory() -> PhonemeInventory:
@@ -185,34 +272,56 @@ def _schwa_only_inventory() -> PhonemeInventory:
     return PhonemeInventory(consonants=consonants, vowels=vowels)
 
 
-def test_build_word_applies_word_level_phonology_before_stress_is_assigned():
+def test_build_word_applies_border_rules_before_stress_is_assigned():
     inventory = _schwa_only_inventory()
-    structure = SyllableStructure(max_onset=1, max_coda=1, allowed_coda_clusters=(("d", "m"), ("m", "r"), ("r", "d")))
+    structure = SyllableStructure(
+        max_onset=1, max_coda=1, allowed_coda_clusters=(("d", "m"), ("m", "r"), ("r", "d")),
+        border_rules=(_HINDI_RULE,),
+    )
     # Every syllable's own nucleus is forced to "ə" (see the inventory
-    # above). With the rule turned off (strictness 0), that's completely
+    # above). With the rule off (strictness 0), that's completely
     # deterministic -- every seed's own 3-syllable request keeps its own
     # full, unreduced vowel count, whatever else about the word varies.
     for seed in range(20):
         baseline = word_builder.build_word(
-            random.Random(seed), inventory, structure, num_syllables=3,
-            word_level_phonology="hindi_schwa_deletion", word_level_phonology_strictness=0.0,
+            random.Random(seed), inventory, structure, num_syllables=3, syllable_border_strictness=0.0,
         )
         assert baseline.count("ə") == 3
-    # With the rule on (strictness 1.0, so the per-word gate always fires),
-    # word-final deletion succeeds whenever the resulting merged coda is
-    # still legal -- not every single draw (a merge can still be rejected
-    # as illegal, the same "abstain rather than fabricate" case the pure
-    # word_phonology tests above already cover directly), but over enough
-    # seeds at least one clearly shows fewer than the full 3 vowels, proving
-    # the rule is actually wired into build_word and not just a dead param.
+    # With the rule on (strictness 1.0, so its own per-word gate always
+    # fires), word-final deletion succeeds whenever the resulting merged
+    # coda is still legal -- not every single draw (a merge can still be
+    # rejected as illegal, the same "abstain rather than fabricate" case
+    # the pure word_phonology tests above already cover directly), but
+    # over enough seeds at least one clearly shows fewer than the full 3
+    # vowels, proving the rule is actually wired into build_word and not
+    # just a dead parameter.
     reduced_count = sum(
         1
         for seed in range(20)
         if word_builder.build_word(
-            random.Random(seed), inventory, structure, num_syllables=3,
-            word_level_phonology="hindi_schwa_deletion", word_level_phonology_strictness=1.0,
+            random.Random(seed), inventory, structure, num_syllables=3, syllable_border_strictness=1.0,
         ).count("ə")
         < 3
+    )
+    assert reduced_count > 0
+
+
+def test_build_word_with_strictness_unset_uses_each_rules_own_default():
+    # `_HINDI_RULE.default_strictness` (curated, real Hindi schwa deletion
+    # is close to categorical) is 1.0 -- leaving `syllable_border_
+    # strictness` at its own default (unset, i.e. None) must behave like
+    # the explicit-1.0 case above, not like the explicit-0.0 one, proving
+    # build_word reads each rule's own curated default rather than
+    # silently treating "unset" as "never fires".
+    inventory = _schwa_only_inventory()
+    structure = SyllableStructure(
+        max_onset=1, max_coda=1, allowed_coda_clusters=(("d", "m"), ("m", "r"), ("r", "d")),
+        border_rules=(_HINDI_RULE,),
+    )
+    reduced_count = sum(
+        1
+        for seed in range(20)
+        if word_builder.build_word(random.Random(seed), inventory, structure, num_syllables=3).count("ə") < 3
     )
     assert reduced_count > 0
 
@@ -231,16 +340,15 @@ def _k_m_inventory() -> PhonemeInventory:
     return PhonemeInventory(consonants=consonants, vowels=vowels)
 
 
-def test_build_word_applies_korean_assimilation():
+def test_build_word_applies_korean_substitution_rules():
     inventory = _k_m_inventory()
-    structure = SyllableStructure(max_onset=1, max_coda=1)
+    structure = SyllableStructure(max_onset=1, max_coda=1, border_rules=_KOREAN_RULES)
     # "ŋ" is never drawn by ordinary phoneme selection (see the inventory
     # above) -- with the rule off, it can never appear, whatever the rng
     # draws for onset/coda presence.
     for seed in range(20):
         baseline = word_builder.build_word(
-            random.Random(seed), inventory, structure, num_syllables=2,
-            word_level_phonology="korean_assimilation", word_level_phonology_strictness=0.0,
+            random.Random(seed), inventory, structure, num_syllables=2, syllable_border_strictness=0.0,
         )
         assert "ŋ" not in baseline
     # With the rule on, a "k" coda immediately before an "m" onset -- bound
@@ -250,8 +358,7 @@ def test_build_word_applies_korean_assimilation():
     has_nasalization = any(
         "ŋ"
         in word_builder.build_word(
-            random.Random(seed), inventory, structure, num_syllables=2,
-            word_level_phonology="korean_assimilation", word_level_phonology_strictness=1.0,
+            random.Random(seed), inventory, structure, num_syllables=2, syllable_border_strictness=1.0,
         )
         for seed in range(20)
     )

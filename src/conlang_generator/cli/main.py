@@ -429,6 +429,28 @@ def generate(
         "curated vocabulary. 0.0 (default) is a no-op -- a cluster's weight stays just the product of its "
         "members' own individual prevalence, blind to the cluster's own identity.",
     ),
+    syllable_border_selection_strictness: float = typer.Option(
+        None, "--syllable-border-selection-strictness",
+        help="Roadmap section 5: how hard the syllable-border rule lottery (deciding which rules this "
+        "language has at all -- see --syllable-border-rule-count) pulls toward a matched source language's "
+        "own curated rules, instead of treating the whole curated pool as one flat, unweighted lottery for "
+        "everyone. Its own dedicated dial -- unset (default 0.0) means a named source gets no extra pull.",
+    ),
+    syllable_border_strictness: float = typer.Option(
+        None, "--syllable-border-strictness",
+        help="Roadmap section 5: once this language's own syllable-border rule set is decided, how often "
+        "*each* of those rules fires on a word whose structure meets its trigger. Unset (default) uses each "
+        "selected rule's own curated real-world reliability individually (most are categorical -- always "
+        "fire) rather than one flat rate for every rule; an explicit value overrides every selected rule "
+        "uniformly instead.",
+    ),
+    syllable_border_rule_count: int = typer.Option(
+        None, "--syllable-border-rule-count",
+        help="Roadmap section 5: how many syllable-border rules this language ends up with, pinned exactly "
+        "(clamped to however many are actually curated). Unset (default) -- every curated rule, from every "
+        "profile, rolls independently for inclusion, nudged toward a matched source's own rules by "
+        "--source-language-strictness, so the resulting count is itself random.",
+    ),
     force_onset_exclude: list[str] = typer.Option(
         [], "--force-onset-exclude",
         help="Force a literal IPA symbol out of onset position entirely, guaranteed regardless of the normal "
@@ -754,6 +776,14 @@ def generate(
         traits = traits.model_copy(update={"cluster_inventory_strictness": cluster_inventory_strictness})
     if cluster_frequency_strictness is not None:
         traits = traits.model_copy(update={"cluster_frequency_strictness": cluster_frequency_strictness})
+    if syllable_border_selection_strictness is not None:
+        traits = traits.model_copy(
+            update={"syllable_border_selection_strictness": syllable_border_selection_strictness}
+        )
+    if syllable_border_strictness is not None:
+        traits = traits.model_copy(update={"syllable_border_strictness": syllable_border_strictness})
+    if syllable_border_rule_count is not None:
+        traits = traits.model_copy(update={"syllable_border_rule_count": syllable_border_rule_count})
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
     if syllable_splice_rate is not None:

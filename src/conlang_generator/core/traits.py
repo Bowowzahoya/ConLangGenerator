@@ -713,6 +713,45 @@ class TraitProfile(BaseModel, frozen=True):
     so that balance falls directly out of this field (and ``cluster_
     inventory_strictness``, which controls the candidate *set*), not a
     separate corrective parameter."""
+    syllable_border_selection_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """Roadmap section 5, stage 1: how hard the syllable-border rule
+    *lottery* (``generation/phonology_gen._select_border_rules``, run once
+    per generated language, deciding which rules this language has at all
+    -- see ``syllable_border_rule_count`` below for how many) pulls toward
+    a matched source language's own curated rules, instead of treating the
+    *entire* curated pool as one flat, unweighted lottery. Its own
+    dedicated dial, deliberately **not** a reuse of ``source_language_
+    strictness`` (confirmed with the user: don't reuse a dial for a
+    related-but-distinct concern just because one already exists) --
+    ``0.0`` (the default) means a named source gets no extra pull at all,
+    the whole pool stays one flat baseline-rate lottery for everyone,
+    sourced or not."""
+    syllable_border_strictness: float | None = Field(default=None, ge=0.0, le=1.0)
+    """Roadmap section 5, stage 2: once this language's own rule set is
+    decided (stage 1 above), how often *each* of those rules actually
+    fires on a word whose structure meets its trigger (stage 3 -- see
+    ``word_builder.build_word``/``word_phonology.apply``). ``None`` (the
+    default) uses each selected rule's own curated ``BorderRule.default_
+    strictness`` individually, rather than one flat rate for every rule --
+    most curated rules default to ``1.0`` (real, citable phonology that
+    always applies to a word meeting its environment, not a generic
+    tendency to lean into more at higher strictness), so most selected
+    rules simply always fire by default, matching how categorical these
+    real phenomena actually are. An explicit value overrides *every*
+    selected rule uniformly to that one rate instead, the deliberate
+    escape hatch for a user who wants less-than-categorical application
+    regardless of what each rule's own real-world reliability actually is."""
+    syllable_border_rule_count: int | None = Field(default=None, ge=0)
+    """Roadmap section 5, stage 1: how many syllable-border rules this
+    language ends up with. ``None`` (the default) -- every rule in the
+    *entire* curated ``reference_languages`` pool (not just this
+    generation's own matched source(s) -- confirmed with the user: real
+    typological color regardless of whether a source is named) rolls
+    independently for inclusion, nudged toward a matched source's own
+    rules by ``syllable_border_selection_strictness`` above, so the
+    resulting count is itself random. An explicit value pins the count
+    instead (weighted sample without replacement over the same pool,
+    clamped to the pool's actual size when asked for more than exists)."""
     salient_vocabulary_domains: tuple[str, ...] = ()
     """Subsistence/culture-driven vocabulary domains (e.g. "seafaring",
     "herding"). Folded into word-coining prompts via ``coining_context``

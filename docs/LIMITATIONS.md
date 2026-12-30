@@ -31,9 +31,19 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
   Korean tense /s/ are left out because they are not documented confidently
   enough or not modeled. Mandarin neutral tone and Tibetan tone culmination
   are real but not rule-capturable.
-- **Word-level phonology exists only for Hindi (schwa deletion), Bengali
-  (word-final only) and Korean (nasalization, lateralization,
-  tensification).**
+- **The curated syllable-border rule pool (roadmap section 5) only has
+  entries from Hindi (schwa deletion), Bengali (word-final only), Korean
+  (nasalization, lateralization, tensification), Japanese (moraic-nasal
+  place assimilation), Finnish (/n/+/k/ -> [ŋk]), Spanish (coda-nasal
+  place assimilation), and Nahuatl (nasal labialization before a labial
+  onset)** -- any generated language can land any pool rule regardless of
+  its own source(s) (not just these seven), but the pool itself is still
+  only as wide as what's been curated so far. A broader survey across all
+  53 curated reference languages (see `architecture/OVERVIEW.md`'s own
+  entry on this) found several more real candidates that don't fit
+  either existing `BorderRule` shape yet (gemination, vowel-hiatus
+  resolution, coda+onset merger/resyllabification) or are too contested
+  in the literature to cite as settled -- not ported this pass.
 - **Serbo-Croatian pitch accent is the least reliable data in the project**
   (233 words from hand recall). Expect real per-word errors.
 - **The diacritic romanization style spells `ts`/`tɕ` (and voiced `dz`/

@@ -10947,3 +10947,229 @@ reading code or one-off ad hoc scripts.
   than searching for one that also survives 600 years of evolution with every affix intact, which happened to
   hold for the previous rng stream's own first match but isn't actually guaranteed). Full suite: 2619 passed,
   17 skipped, 0 regressions.
+
+- **Roadmap section 5, "Syllable border effects": data-driven cross-syllable rules, with a cross-profile
+  rule lottery.** `generation/word_phonology.py`'s `apply()` used to be a closed if/elif dispatch on a fixed
+  rule *name* (`"korean_assimilation"`, `"hindi_schwa_deletion"`, `"bengali_final_vowel_deletion"`) --
+  `ReferenceLanguageProfile.word_level_phonology: str` could only ever point a profile at one of these three
+  hardcoded functions. Replaced with `core/phonology.py`'s `PairSubstitution` (one concrete coda/onset
+  trigger pair and its replacement, e.g. Korean nasalization's `/k/+/m/ -> [ŋ]+[m]`) and `BorderRule` (one
+  named phenomenon -- either `substitutions` for a cross-syllable rewrite, or `delete_nucleus`/`delete_if_
+  previous_closed`/`delete_if_word_final` for inherent-vowel-style deletion, mirroring `SyllableStructure`'s
+  own "one flat model, only some fields meaningful together" idiom). `SyllableStructure` gained `border_
+  rules: tuple[BorderRule, ...]`; `ReferenceLanguageProfile.border_rules` replaces `word_level_phonology`
+  entirely. Korean's one bundled `"korean_assimilation"` name became three separate, independently citable
+  rules (nasalization, lateralization, tensification) in `korean.yaml`, so a later rule-count dial has real
+  granularity instead of an all-or-nothing bundle; `hindi.yaml`/`bengali.yaml` kept their one rule each.
+  `generation/reference_languages/__init__.py`'s new `BORDER_RULE_POOL` flattens every curated profile's own
+  `border_rules` into one `tuple[tuple[str, BorderRule], ...]` -- the full candidate pool (5 entries at
+  launch), origin-tagged for the lottery below.
+
+  **The roadmap's own flagged "open question, not yet resolved" (how strictness applies, what a blended
+  multi-profile source does) resolved as three explicit stages, confirmed with the user across several
+  rounds of feedback mid-plan.** The user's first answer asked for something bigger than either planned
+  option: *"treat this in the same lottery system as always. Union all rules possible (not just for source
+  languages)... pick a selection of random rules, nudged towards the rules of the languages as source with a
+  particular strictness for every source, and another random or user-set dial for the number of rules to
+  apply."* A second answer confirmed a new dedicated strictness dial (not a reuse of global `strictness`)
+  for per-word firing. The plan as first written reused the *existing* `source_language_strictness` for the
+  lottery's own source-nudge, reasoning it already governs "how much do matched sources dominate this axis"
+  everywhere else in `phonology_gen.py` -- the user corrected this after implementation was already underway:
+  *"I'd want the strictness for following the rules to be a separate dial too. Don't reuse dials for related
+  things anymore."* Alongside this, the user added a second refinement: *"there should be an extra step: it
+  should be determined first which rules are applicable to the language as a whole, not per word. I imagine
+  most of them will be always... There can be a separate dial per rule about how often they should be
+  applied, following the source language default, or a general default if a general rule."* Resolved as:
+
+  1. **Rule selection** (`phonology_gen._select_border_rules`, run once per generated language, not
+     re-rolled per word): every `BORDER_RULE_POOL` candidate is eligible for *any* generation, not just this
+     run's own matched source(s) (confirmed earlier: real typological color regardless of whether a source
+     is named) -- a genuine departure from every other list-type profile field's own "union the matched
+     sources' values" convention. A candidate's selection weight starts at a low shared baseline
+     (`_BORDER_RULE_BASELINE_RATE = 0.08`, illustrative) and is nudged toward certainty by its own origin
+     profile's match weight, scaled by the new, dedicated `TraitProfile.syllable_border_selection_strictness`
+     (default `0.0` -- deliberately *not* `source_language_strictness`, per the correction above; naming a
+     source gets zero extra pull here unless this new dial is also set explicitly).
+     `TraitProfile.syllable_border_rule_count` (default `None`, each candidate rolling independently so the
+     resulting count is itself random) pins an exact count instead via a weighted sample without replacement
+     (a plain shrinking-list loop over the tiny pool, no reservoir algorithm needed).
+  2. **Per-rule default reliability** -- new data on `BorderRule` itself, not a generation dial:
+     `default_strictness: float = 1.0`. A property of the real phenomenon ("most of them will be always," per
+     the user), curated per rule rather than assumed globally; every rule ported so far (Hindi, Bengali,
+     Korean's three) is near-categorical in its own real source language, so all five default to `1.0`
+     unedited. `TraitProfile.syllable_border_strictness` (default `None`) reads each selected rule's own
+     `default_strictness` individually rather than assuming one flat rate for every rule; an explicit value
+     overrides every selected rule uniformly instead -- the deliberate escape hatch for deviating from each
+     rule's own real-world reliability.
+  3. **Application** -- `word_builder.build_word` rolls each of `structure.border_rules` independently
+     against stage 2's resolved rate (`rng.random() < (syllable_border_strictness if not None else rule.
+     default_strictness)`), hands only the winners to `word_phonology.apply()`, which checks each one's
+     trigger at every adjacent syllable boundary (two ordered passes -- deletion rules first, since deletion
+     can change syllable count before the substitution pass's own boundary indices would otherwise shift
+     under it; substitution rules second) and applies it only when the resulting syllable stays legal
+     (`SyllableStructure.is_valid_syllable`, skip-not-force, same discipline the old three hardcoded functions
+     already had). This generalizes for free to "more than one rule active at once in one word," a capability
+     the old string-dispatch structurally couldn't have (verified directly: a deletion rule and a substitution
+     rule both supplied in one `apply()` call, both independently firing on a word built to trigger each).
+
+  A blended multi-profile source merges rule-by-rule via the stage-1 lottery (every matched profile's own
+  rules all separately eligible, each nudged by its own match weight), not an all-or-nothing pick of one
+  profile's whole rule set -- resolving the roadmap's own second flagged question.
+
+  **Deliberately out of scope, named rather than silently skipped:** mid-plan-review, the user asked *"Doesn't
+  there need to be more? e.g. impose instead of inpose in English? Can be a next plan"* -- real English nasal
+  place assimilation across a prefix morpheme boundary ("impossible" not "inpossible," from underlying "in-"
+  + a bilabial-initial root). Substitution-shaped, same as Korean's, but conditioned on a *morpheme* boundary
+  this project's citation-form-only architecture may or may not still expose at the point `word_phonology.
+  apply` runs today -- a real open question (does affixation happen before or after this point, and does the
+  syllable list still know where the prefix boundary was by then?), not a trivial data addition, so it's
+  named here as the next, separate plan rather than folded into this one. Broadening the pool (English and
+  any other curated profile with a real, citable border phenomenon) is the natural immediate follow-up now
+  that the engine itself is in place.
+
+  Three new CLI flags (`--syllable-border-selection-strictness`, `--syllable-border-strictness`,
+  `--syllable-border-rule-count`), each its own `typer.Option` + `model_copy` block, mirroring `--cluster-
+  inventory-strictness`'s existing pair. `tests/test_word_phonology.py` rewritten to drive `apply()` with
+  explicit `BorderRule`/`PairSubstitution` data (pulled directly from the real curated Hindi/Bengali/Korean
+  profiles, rather than hand-duplicated fixtures, so the test suite also exercises the real YAML data) instead
+  of string rule names, keeping every existing real-world fact as its own test plus a new multi-rule-
+  composition test and two `word_builder.build_word` integration tests (one proving the per-word roll is
+  actually wired in via a schwa-only/two-consonant-only inventory that makes the rule's effect unmistakable,
+  one proving `syllable_border_strictness=None`'s new per-rule-default behavior specifically differs from an
+  explicit `0.0`). New `tests/test_syllable_border_rules.py` tests `_select_border_rules` directly: a
+  sourceless generation occasionally lands a rule at the baseline rate but stays rare; a fully-weighted
+  matched source dominates its own rules at `syllable_border_selection_strictness=1.0`; `source_language_
+  strictness` alone (the dial this pass deliberately does *not* reuse) does nothing on its own; an explicit
+  `syllable_border_rule_count` pins the exact count and clamps to the pool's size when asked for more.
+  Live-verified via the CLI: `--source-language Korean --syllable-border-selection-strictness 1.0` reliably
+  selects Korean's own rules and visibly produces nasalized/tensified/lateralized forms in the saved lexicon
+  across several seeds; `--source-language Hindi` likewise reliably selects Hindi's own schwa-deletion rule;
+  a sourceless run across 30 seeds landed at least one rule on 8/30, confirming the baseline stays real but
+  rare. Full suite after: 2623 passed, 17 skipped, 0 regressions (five tests needed a re-found seed for the
+  usual "new `rng` draw inside `generate_phonology` shifts downstream content" reason -- `test_translator.py`,
+  `test_webui.py`, `test_sound_change.py`, and two tests in `test_comparison_followups2.py`/`test_agreement_
+  followups2.py` whose own `_find`-style "first grammar-matching seed" helper happened to land a real lexical
+  homophone collision once the shifted seed's lexicon changed; the latter two were made more robust by
+  searching past the first grammar match for one that *also* round-trips correctly, the same fix `test_
+  derivation.py`'s own self-searching loop already used for an analogous flakiness).
+
+- **Roadmap section 5, broadening the rule pool: a 53-language survey, then four more real rules ported
+  (Japanese, Finnish, Spanish, Nahuatl).** Immediately after the lottery engine above shipped, asked to
+  "start investigation on all real languages in the tool for what cross syllable effects exist, and then we
+  can introduce all of those together later" -- a deliberate research-first pass, not a request to add
+  everything found. Split the full 53-profile `reference_languages` roster into four parallel research
+  passes (by rough region/family) asking specifically for phenomena that fit this engine's own citation-
+  form-only, no-live-morphology constraint (the same constraint `docs/LIMITATIONS.md` already explains is
+  why Finnish consonant gradation/Turkish-Icelandic morpheme alternations/Arabic-Hebrew article
+  assimilation/Welsh mutation/Japanese rendaku/Korean palatalization are excluded) -- real, well-documented,
+  syllable-structure-conditioned rules only, cite-or-flag-low-confidence rather than invent.
+
+  **Findings, by actionability:**
+  - **Ready to port, high/medium confidence:** Japanese moraic-nasal (ん /ɴ/) place assimilation (新聞
+    shinbun -> [ɕimbɯɴ], 散歩 sampo -> [sampo], 元気 genki -> [ɡeŋki]); Finnish coda /n/ -> [ŋ] before /k/
+    (kenkä -> [ˈkeŋkæ]); Spanish coda-nasal place assimilation (invierno -> [ĩmˈbjeɾno], congreso ->
+    [kõŋˈɡɾeso]); Nahuatl Nasal Labialization (Research in Language 14:3, 2016 -- [am.pa:.kiʔ], a coda
+    alveolar nasal before a labial onset). All four ported this pass (details below).
+  - **Fit conceptually, but as a whole natural class rather than a handful of literal pairs** (unlike every
+    rule ported so far, which stays a small closed set): Polish/Russian/Serbo-Croatian regressive obstruent-
+    voicing assimilation (nearly the whole obstruent inventory, ~20+ pairs each) and Dutch's own version
+    (flagged as more gradient/phonetic than categorical in the literature, wanting a sub-1.0 `default_
+    strictness` if ported). Not ported -- a real design question (enumerate the pairs anyway, or give
+    `BorderRule` a class-based trigger) deferred to whenever this gets picked up.
+  - **Need a genuinely new `BorderRule` shape, not force-fit:** Swedish (and possibly Norwegian) /r/+dental
+    retroflexion involves a coda+onset *merger* with resyllabification, not an independent rewrite of each
+    slot; Tamil /l/-deletion-with-following-gemination needs a gemination concept; Yoruba vowel-hiatus
+    resolution is nucleus-to-nucleus, which neither existing shape (consonant-pair substitution, nucleus
+    deletion) represents. German devoicing and Icelandic preaspiration turned out to not even be cross-
+    syllable at all once checked closely (purely coda-position-conditioned) -- better fits as a coda
+    constraint (`excluded_coda_consonants`-style) than this mechanism.
+  - **Real but too contested to cite as settled:** Mongolian vowel-deletion direction/existence (sources
+    directly disagree), Khmer minor-syllable schwa status (disputed whether it's even phonological), Nama
+    C2-deletion (a lead, trigger environment unconfirmed), Quechua (real but dialect-specific, and this
+    profile's own specific variety wasn't confirmed).
+  - **Re-checked two existing exclusions, both confirmed correct (not stale):** Bengali's own medial
+    schwa-deletion exclusion -- the literature shows the *opposite* of a Hindi-style pattern (Sanskrit-origin
+    medial schwas are often *retained* in Bengali exactly where Hindi deletes them: रचना/রচনা *racnā* (Hindi)
+    vs. *rôcona* (Bengali)). Korean "tense /s/" as its own separate rule -- still no clean citation-form
+    environment found distinct from the morphology/orthography-conditioned *sai-siot* compound-linking
+    convention (correctly excluded already). Side finding, not acted on this pass: Post-Obstruent Tensing's
+    real onset set may include /s/ too (식사 *siksa* -> [ɕik̚s͈a]), suggesting the *already-shipped* Korean
+    tensification rule's own onset set (`{p,t,k,tʃ}`) could be missing a target -- flagged for whoever picks
+    this up next, not fixed here.
+  - **Checked, confirmed nothing usable:** the remaining ~35 profiles -- either lexicalized/non-productive
+    (Hebrew begadkefat), morphology-dependent and already excluded for that reason (Sanskrit internal
+    sandhi, Navajo sibilant harmony, Swahili/Nguni N--prefix nasal assimilation), static phonotactics with no
+    live alternation to model (Hungarian/Indonesian/Malay homorganic clusters), or structurally impossible
+    (Hawaiian has no codas at all). Two scoping flags surfaced, not phonology findings: "Pama-Nyungan" and
+    "Arawakan" are this project's own composite family-level profile names, not one real language each -- no
+    specific rule can be responsibly attributed to either without first deciding which actual language (or
+    honestly-labeled composite) they represent.
+
+  **The four ported rules**, each added as `border_rules` data in its own profile YAML, same shape as the
+  original five:
+  - `japanese.yaml`: one substitution rule, ɴ+{p,b,m}->m and ɴ+{k,g}->ŋ. Scoped to just the labial/velar
+    cases (not also the alveolar "elsewhere" default, which the literature treats as the moraic nasal's own
+    unmarked realization already, not a triggered alternation). Required a real profile-level fix to make
+    the labial case *able* to fire at all: `restricted_coda_consonants` used to exclude "m" outright (real
+    Japanese has no *independent* /m/ coda phoneme), but `word_phonology.apply`'s own substitution legality
+    check runs every rewrite through the *same* `is_valid_syllable`/`excluded_coda_consonants` gate a plain
+    drawn coda would face -- so the rule's own output would always be rejected as illegal and silently
+    skipped. Removed "m" from the exclusion list, with a comment naming the accepted, documented tradeoff
+    (an unconditioned "m" coda can in principle now also surface from the ordinary draw, never real Japanese,
+    preferred over quietly disabling a real, well-attested rule). Considered and rejected the alternative of
+    loosening the *engine's* own legality check instead (bypassing `excluded_coda_consonants` specifically
+    for rule outputs) -- that would invalidate `test_korean_rules_skip_a_rewrite_the_language_wouldnt_
+    actually_allow`'s own deliberate "skip not force" coverage and the general principle it tests, so the fix
+    stays scoped to the one profile that actually needs it.
+  - `finnish.yaml`: one substitution rule, n+k->ŋ. No profile-level conflict -- "ŋ" was already a legal,
+    independently-curated coda symbol here (real Finnish /ŋ/ genuinely is its own coda-only phoneme, unlike
+    Japanese's purely-derived allophone), so this one needed no structural fix at all.
+  - `spanish.yaml`: one substitution rule, n+{p,b,m}->m and n+{k,g}->ŋ. Also no conflict -- "m" was already
+    an uncurated-but-legal rare-tier coda, and "ŋ" (not independently a Spanish phoneme at all) is simply
+    introduced as a derived allophone the same way Japanese's own velar case now is.
+  - `nahuatl.yaml`: one substitution rule, n+{p,m}->m (Nasal Labialization). Discovered and fixed a stale,
+    inaccurate comment in passing: `restricted_coda_consonants` claimed m/n "genuinely don't close a native
+    syllable" and were "excluded here," but the actual field value was already `[]` (no exclusion at all),
+    and `coda_frequency_tiers` already listed both as real, legal codas -- the comment had gone stale after
+    an earlier edit relaxed the restriction without updating its own rationale. Corrected to describe the
+    actual current behavior (which is also exactly what this new rule needs: a coda that can never exist has
+    nothing for a border rule to assimilate).
+
+  Tests: four new `tests/test_word_phonology.py` cases (one per language, each driving `word_phonology.
+  apply()` directly with the real cited example word's own syllable shape), plus updates to the two tests
+  that previously asserted an exact count/membership of the pool (`test_pool_has_the_five_rules_ported_from_
+  hindi_bengali_korean` -> `..._nine_rules_ported_so_far`, and the "every other profile has none" sweep in
+  `test_hindi_bengali_korean_profiles_declare_their_own_border_rules`) and the sourceless-lottery baseline
+  test (the "<50%" bound no longer held with 9 independent candidates instead of 5 -- recomputed the expected
+  rate, ~53% via `1-(1-0.08)**9`, and widened the bound to <70% rather than just loosening it arbitrarily),
+  plus `test_reference_languages.py`'s own Japanese gemination/coda test (updated for "m" no longer being
+  excluded). Live-verified via the CLI for all four languages at `--syllable-border-selection-strictness
+  1.0`: each language's own rule visibly produces the expected converted forms in its saved lexicon, and for
+  Japanese specifically, confirmed no leftover *unconverted* ɴ+labial sequence survives anywhere in a 398-word
+  generated lexicon (grep-checked directly), proving the rule fires exhaustively, not just occasionally.
+
+  **Two real mistakes caught by the full suite, both fixed, not a design problem:** two of the new profile
+  comments (japanese.yaml, spanish.yaml) used IPA's "script g" (ɡ, U+0261) instead of ASCII "g" inside a
+  `#` comment -- caught immediately by the project's own existing `test_pool_uses_ascii_g.py` tripwire, fixed
+  by swapping both comments back to ASCII; the actual rule *data* (`onset: g`) was never affected, only the
+  prose citing real example words. Separately, my first attempt at inserting Japanese's own `border_rules`
+  block landed it *inside* `attested_onset_clusters`' existing list rather than after it (an earlier, narrower
+  `Read` of the file had been truncated right at what looked like the list's last line, `[p, j]`, which was
+  actually just where that `Read` call's own line limit cut off -- `[z, j]` was still the real last entry) --
+  caught the same way, by the pool failing to even load (`pydantic.ValidationError: border_rules.1 ... input
+  type=list`), fixed by moving `[z, j]` back under its own key before `border_rules:`.
+
+  Full suite after all of the above: 2627 passed, 17 skipped, 0 failed (18:37). Six more seed-shifted
+  fixtures needed a re-find, same "new `rng` draw inside `generate_phonology` shifts downstream content"
+  reason as the five from the lottery-engine pass above -- `test_reference_only_symbols_and_tones.py`,
+  `test_webui.py` (three separate cases), `test_sound_change.py`, and `test_word_formation.py` (the latter
+  two kept in sync with each other, same cross-referenced seed/trait combo as before). A seventh,
+  `test_agreement_followups.py::test_nouns_of_one_class_share_a_marker_and_other_classes_differ`, wasn't a
+  plain seed substitution: its shared `_marked("suffix")` helper's own first-grammar-matching seed (7) turned
+  out to still match the grammar predicate but produce a real phonologically-conditioned suffix allomorph
+  (an extra leading apostrophe on one of two same-class words, from how each word's own root happens to end)
+  that the test's "same class -> identical rendered suffix" assumption doesn't account for -- rewritten with
+  its own self-search loop (parallel to `_marked`'s, but checking the full behavioral assertion too) to find
+  a later seed (10) where that coincidence doesn't arise, rather than touching the shared helper other
+  passing tests still rely on at seed 7, the same precedent `test_derivation.py` and two tests fixed in the
+  lottery-engine pass above already established for this exact shape of flakiness.

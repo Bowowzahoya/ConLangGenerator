@@ -49,12 +49,13 @@ def test_generate_returns_a_language_summary_with_words_grammar_and_cost(client)
 def test_lexicon_entries_report_their_own_compound_or_derived_word_formation(client):
     # Seed/trait combo already confirmed (test_word_formation.py) to build "teacher" via a real
     # agent-derivation rule for this exact seed -- a real structured cross-reference, not a guess.
-    # seed=6 -- re-found from seed=1 after the romanization rng split (docs/ROADMAP.md section
-    # 7) shifted downstream draws; kept in sync with test_word_formation.py's own re-find.
+    # seed=9 -- re-found from seed=6 after roadmap section 5's follow-up survey pass ported four
+    # more border rules, growing the lottery pool; kept in sync with test_word_formation.py's own
+    # re-find.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "a plain language", "name": "Webformation", "seed": 6, "llm": "fake",
+            "prompt": "a plain language", "name": "Webformation", "seed": 9, "llm": "fake",
             "vocabulary_size": 496, "trait_overrides": {"compound_likelihood": 1.0},
         },
     ).json()
@@ -391,11 +392,12 @@ def test_translate_accepts_a_translate_model_field(client):
 
 
 def test_generate_reports_no_tone_data_for_a_non_tonal_language(client):
-    # seed=2 -- re-found from seed=6 after the word-length-preference/
-    # basicness trait work shifted the shared lexicon rng stream's own
-    # draw sequence, same "seed-shift from new content" pattern
+    # seed=16 -- re-found from seed=0 after roadmap section 5's follow-up
+    # survey pass ported four more border rules (Japanese/Finnish/Spanish/
+    # Nahuatl), growing the lottery's own candidate pool and shifting its
+    # `rng` draw's own odds -- same "seed-shift from new content" pattern
     # documented elsewhere in this project's history.
-    body = client.post("/api/generate", json={"prompt": "p", "name": "Silent Lang", "seed": 2, "llm": "fake"}).json()
+    body = client.post("/api/generate", json={"prompt": "p", "name": "Silent Lang", "seed": 16, "llm": "fake"}).json()
     assert not body["grammar"]["tonal"]
     assert body["tone_system"] == {"levels": [], "sandhi": [], "lexical_sandhi": []}
 
@@ -469,11 +471,13 @@ def test_lexicon_entries_report_their_own_real_spoken_sandhi_form(client):
     # seed=40 -> 6, after `word_builder._build_onset`/`_build_coda`/
     # `_choose_nucleus` were rewritten to draw from one flat weighted pool
     # instead of a cascade of independent cluster-vs-single rolls,
-    # changing how many `rng` draws each syllable consumes.
+    # changing how many `rng` draws each syllable consumes. Re-found again,
+    # seed=6 -> 20, after roadmap section 5's follow-up survey pass ported
+    # four more border rules, growing the lottery's own candidate pool.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 6, "llm": "fake",
+            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 20, "llm": "fake",
             "source_languages": [{"name": "Zulu", "weight": None}], "strictness": 1.0,
         },
     ).json()

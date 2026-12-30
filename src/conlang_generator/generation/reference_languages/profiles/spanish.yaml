@@ -143,6 +143,22 @@ coda_frequency_tiers:
   rare: [p, g, "tʃ", m, "ɲ", f, h, j, w]
 foreign_name_handling: keep       # foreign personal names are used as written
 
+border_rules:
+  # Real regressive nasal-place assimilation: a coda /n/ takes on a
+  # following onset consonant's own place of articulation. Bilabial:
+  # invierno "winter" -> [ĩmˈbjeɾno]. Velar: manco "one-armed" -> [ˈmaŋko],
+  # tanque "tank" -> [ˈtaŋke], congreso "congress" -> [kõŋˈgɾeso]. Scoped
+  # to just these two well-attested places (not also the dental/labio-
+  # dental cases the broader literature also documents) -- the same
+  # "port the solidly-cited core, not every documented wrinkle" scope
+  # every other rule in this pool keeps to.
+  - substitutions:
+      - {coda: n, onset: p, new_coda: m}
+      - {coda: n, onset: b, new_coda: m}
+      - {coda: n, onset: m, new_coda: m}
+      - {coda: n, onset: k, new_coda: "ŋ"}
+      - {coda: n, onset: g, new_coda: "ŋ"}
+
 typical_contact_intensity: 0.6  # real Spanish has two well-documented heavy-contact layers: roughly 800 years of Arabic contact during Al-Andalus (alcalde, aceite, almohada, and hundreds more), and its own Age-of-Exploration colonial spread across the Americas, the Caribbean, and the Philippines
 
 attested_onset_triples:

@@ -80,14 +80,15 @@ def test_ablaut_derivation_builds_a_real_death_from_die_relationship():
 
 
 def test_agent_derivation_builds_teacher_from_teach():
-    # seed=6 -- re-found from seed=1 after the romanization rng split
-    # (docs/ROADMAP.md section 7) shifted downstream draws -- same
-    # "seed-shift from new content, not a functional regression" pattern
-    # documented elsewhere in this project's history. Shared with
+    # seed=9 -- re-found from seed=6 after roadmap section 5's follow-up
+    # survey pass ported four more border rules, growing the lottery's own
+    # candidate pool and shifting `generate_phonology`'s own `rng` draw --
+    # same "seed-shift from new content, not a functional regression"
+    # pattern documented elsewhere in this project's history. Shared with
     # test_webui.py::test_lexicon_entries_report_their_own_compound_or_
     # derived_word_formation, which cross-references this exact seed/trait
     # combo -- keep them in sync.
-    spec = GenerationSpec(prompt="p", seed=6, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
+    spec = GenerationSpec(prompt="p", seed=9, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
     lang = generate_language("Test", spec, FakeLLMClient())
     teach = lang.lexicon.by_gloss("teach")
     teacher = lang.lexicon.by_gloss("teacher")

@@ -705,7 +705,11 @@ def test_japanese_declares_real_gemination_and_long_vowels():
     assert {"kː", "tː", "pː", "sː"} <= set(japanese.consonants)
     assert {"aː", "iː", "uː", "eː", "oː"} <= set(japanese.vowels)
     assert set(japanese.restricted_initial_consonants) >= {"kː", "tː", "pː", "sː"}  # real gemination is never word-initial
-    assert set(japanese.restricted_coda_consonants) == {"m", "ɾ", "j", "w"}  # only the moraic nasal (n) and a geminate's own first half genuinely close a native syllable
+    # "m" is deliberately NOT restricted here (unlike ɾ/j/w) -- it's the
+    # real surface realization the moraic nasal border rule produces
+    # before a labial onset, not an independent coda phoneme; see
+    # japanese.yaml's own comment on restricted_coda_consonants.
+    assert set(japanese.restricted_coda_consonants) == {"ɾ", "j", "w"}
 
 
 def test_japanese_declares_the_positional_pitch_accent_and_no_stress():

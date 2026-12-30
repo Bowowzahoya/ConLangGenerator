@@ -394,6 +394,56 @@ class PhonotacticsForce(BaseModel, frozen=True):
     docstring for what the multiplier itself means."""
 
 
+class PairSubstitution(BaseModel, frozen=True):
+    """One concrete cross-syllable trigger pair and its replacement -- e.g.
+    real Korean nasalization's /k/+/m/ -> [ŋ]+[m] (``coda="k", onset="m",
+    new_coda="ŋ"``). Checked against every adjacent syllable pair's own
+    (coda-final, next-onset-initial) symbols by ``generation/word_phonology.
+    py``'s ``apply()``; ``new_coda``/``new_onset`` left ``""`` means that
+    position is unchanged (only the other one is rewritten)."""
+    coda: str
+    onset: str
+    new_coda: str = ""
+    new_onset: str = ""
+
+
+class BorderRule(BaseModel, frozen=True):
+    """One named, holistic cross-syllable-boundary phenomenon that a
+    per-symbol, single-neighbor-conditioned romanization rule can't
+    express -- real Korean consonant assimilation, Hindi/Bengali inherent-
+    vowel deletion. See ``generation/word_phonology.py`` for the engine
+    that reads these and ``generation/reference_languages/__init__.py``'s
+    ``border_rules`` field for where a curated profile declares its own.
+
+    Exactly one of the two shapes below is populated per rule (the same
+    "one flat model, only some fields meaningful together" convention this
+    project already uses throughout, e.g. ``allowed_coda_consonants``/
+    ``max_coda`` above):
+
+    - **Substitution** (real Korean assimilation): ``substitutions``, a
+      small set of concrete trigger pairs -> replacements, checked at
+      every adjacent syllable boundary.
+    - **Nucleus deletion** (real Hindi/Bengali inherent-vowel deletion):
+      ``delete_nucleus`` (the vowel that may delete) plus ``delete_if_
+      previous_closed``/``delete_if_word_final`` (the conditions under
+      which it actually does)."""
+    substitutions: tuple[PairSubstitution, ...] = ()
+    delete_nucleus: str = ""
+    delete_if_previous_closed: bool = False
+    delete_if_word_final: bool = False
+    default_strictness: float = 1.0
+    """How reliably this specific real phenomenon actually fires on a word
+    that meets its trigger -- a property of the rule itself (real Hindi
+    schwa deletion, Korean assimilation, ... are all close to categorical/
+    exceptionless in their own real source language), not of the
+    generation it ends up in. ``1.0`` (every curated rule's own value
+    today) for a real, citable rule that always applies; a future, less
+    robust/more variable real phenomenon could curate a lower value here
+    instead. ``TraitProfile.syllable_border_strictness`` -- a generation-
+    level override, left unset by default -- reads this per rule rather
+    than assuming one flat rate for every rule (see its own docstring)."""
+
+
 class SyllableStructure(BaseModel, frozen=True):
     """A coarse phonotactic template: (onset) nucleus (coda).
 
@@ -512,7 +562,7 @@ class SyllableStructure(BaseModel, frozen=True):
     ``onset_symbol_multipliers``: a multiplier on top of a candidate
     onset cluster's own weight (itself the product of its members'
     individual prevalence/multipliers -- see ``generation/word_builder.
-    py``'s ``_cluster_weight``), from how often that *whole cluster* is
+    py``'s ``_realization_weight``), from how often that *whole cluster* is
     actually used in the matched source language(s)' real vocabulary
     (``generation/reference_languages/cluster_mining.py``, mined data,
     not a hand-curated profile field). A cluster absent from this table
@@ -521,12 +571,21 @@ class SyllableStructure(BaseModel, frozen=True):
     per-symbol prevalence, it is purely about the pair/triple/quad's own
     identity (real "st" and "sk" get the same weight without this, even
     where real "st" is far commoner, since each symbol's own prevalence
-    is all ``_cluster_weight`` otherwise has to go on)."""
+    is all ``_realization_weight`` otherwise has to go on)."""
     coda_cluster_multipliers: tuple[tuple[tuple[str, ...], float], ...] = ()
     """The coda-position mirror of ``onset_cluster_multipliers``."""
     vowel_harmony: bool = False
     """Backness (front/back) vowel harmony -- see
     ``generation/word_builder.py``'s ``build_word``."""
+    border_rules: tuple[BorderRule, ...] = ()
+    """This language's own resolved set of syllable-border phenomena --
+    already decided once, by ``generation/phonology_gen.py``'s own rule
+    lottery over the full curated ``reference_languages`` rule pool (not
+    just this generation's own matched source(s), see its own docstring
+    for why), not re-derived per word. Read directly by ``generation/
+    word_builder.py``'s ``build_word``, each rule gated by its own
+    independent per-word roll against ``syllable_border_strictness``, then
+    handed to ``generation/word_phonology.py``'s ``apply()``."""
 
     def is_valid_syllable(
         self, onset: tuple[str, ...], nucleus: str, coda: tuple[str, ...], final: bool = False,

@@ -25,13 +25,24 @@ orthography_category: scholarly-macron-gemination-style
 # architecture needed here either.
 restricted_onset_consonants: ["ɴ"]  # real Japanese gemination is never word-initial, the same real fact and same fix shape Italian's own geminate restriction already has
 restricted_initial_consonants: ["kː", "tː", "pː", "sː", "nː"]  # geminates never open a word (medial only), but may open a later syllable
-restricted_coda_consonants: [m, "ɾ", j, w]
+restricted_coda_consonants: ["ɾ", j, w]
 # coda_profile: sonorant above already limits codas to the sonority-based
 # sonorant class, but real native Japanese codas are only the moraic
 # nasal (spelled "n", already how this profile's own /n/ romanizes) and
 # the first half of a geminate (modeled above as its own atomic long
 # consonant, not an ordinary coda symbol at all) -- no other sonorant
-# (m, ɾ, j, w) genuinely closes a native syllable. No
+# (ɾ, j, w) genuinely closes a native syllable *underlyingly*. "m" is
+# deliberately left legal here (not restricted) even though it's not an
+# independent coda phoneme either: it's the real surface realization the
+# moraic nasal /ɴ/ takes before a bilabial onset (see border_rules below),
+# and this project's own coda-legality check has no "legal only as a
+# rule's own output, never drawn on its own" concept -- restricting it
+# would silently make that real rule's own labial case always illegal and
+# skipped, the opposite of what border_rules below exists to produce.
+# Documented tradeoff, not an oversight: "m" can in principle also surface
+# from the ordinary unconditioned coda draw (never real Japanese), a small
+# honest inaccuracy preferred over quietly disabling a real, well-attested
+# assimilation. No
 # attested_onset_clusters/coda_clusters -- max_onset: 1 is accurate (true
 # consonant clusters don't occur natively; the only apparent "clusters"
 # are palatalized Cy onsets like きゃ kya, standardly analyzed as one
@@ -105,3 +116,19 @@ attested_onset_clusters:
   - [m, j]
   - [p, j]
   - [z, j]
+
+border_rules:
+  # Real moraic-nasal (ん /ɴ/) place assimilation: 新聞 shinbun -> [ɕimbɯɴ]
+  # "newspaper", 散歩 sampo -> [sampo] "walk" (bilabial onset -> [m]);
+  # 元気 genki -> [geŋki] "healthy/energy" (velar onset -> [ŋ]). Scoped to
+  # just these two well-documented, uncontroversial cases (not also the
+  # alveolar/"elsewhere" realizations, which the literature treats as
+  # closer to the moraic nasal's own unmarked default already) -- see
+  # restricted_coda_consonants above for why "m" had to stop being
+  # excluded for this rule's own labial case to ever actually fire.
+  - substitutions:
+      - {coda: "ɴ", onset: p, new_coda: m}
+      - {coda: "ɴ", onset: b, new_coda: m}
+      - {coda: "ɴ", onset: m, new_coda: m}
+      - {coda: "ɴ", onset: k, new_coda: "ŋ"}
+      - {coda: "ɴ", onset: g, new_coda: "ŋ"}

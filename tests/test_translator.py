@@ -390,9 +390,11 @@ def test_lexical_tone_sandhi_changes_not_before_a_real_falling_tone_neighbor():
     # builder._build_onset`/`_build_coda`/`_choose_nucleus` were rewritten
     # to draw from one flat weighted pool instead of a cascade of
     # independent cluster-vs-single rolls, changing how many `rng` draws
-    # each syllable consumes.)
+    # each syllable consumes. Re-found again, seed=5 -> 6, after roadmap
+    # section 5's syllable-border-rule lottery added a new per-language
+    # `rng` draw to `generate_phonology` itself.)
     traits = TraitProfile(source_languages=("Mandarin",), source_language_strictness=1.0)
-    language = generate_language("T", GenerationSpec(prompt="p", seed=5, traits=traits), FakeLLMClient())
+    language = generate_language("T", GenerationSpec(prompt="p", seed=6, traits=traits), FakeLLMClient())
     assert language.tone_system.lexical_sandhi  # sanity: the curated rules are actually present
     not_entry = language.lexicon.by_gloss("not")
     plan = sentence_planner.plan_sentence("the mountain is not high", language, FakeLLMClient())

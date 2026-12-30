@@ -469,27 +469,90 @@ for.
   as one of these named presets once the preset system exists, rather than
   staying its own bespoke mechanism.
 
-## 5. Syllable border effects (L)
+## 5. Syllable border effects (L) -- done
 
-Real cross-syllable alternation (assimilation, epenthesis, deletion,
-gemination, resyllabification), sourceable from a profile instead of
-hardcoded per-language dispatch.
+Real cross-syllable alternation (assimilation, deletion), sourceable from a
+profile instead of hardcoded per-language dispatch, with a cross-profile
+rule lottery deciding which rules any one generated language ends up with.
 
-- **Current blocker:** `generation/word_phonology.py`'s `apply()` is a closed
-  if/elif dispatch on a fixed rule name (`"korean_assimilation"`,
-  `"hindi_schwa_deletion"`, `"bengali_final_vowel_deletion"`) -- doesn't
-  generalize to an arbitrary profile without a code change per language.
-- **Proposed direction:** make border rules data-driven. A profile declares
-  a small ordered list of structured rules (trigger: a coda/onset symbol or
-  tag-class pair; effect: substitute/delete/insert/geminate), read by one
-  generic engine instead of one function per named rule. The three existing
-  rules get re-expressed as data under the new engine (ported, not deleted)
-  to prove it covers what's already supported before extending to new
-  profiles.
-- **Open question, not yet resolved:** whether/how strictness applies here
-  (a per-rule adoption-probability roll, same `_strict_weight` shape as
-  everywhere else), and what a blended multi-profile source does -- picks
-  one profile's whole rule set, or merges rule-by-rule.
+`generation/word_phonology.py`'s `apply()` used to be a closed if/elif
+dispatch on a fixed rule name (`"korean_assimilation"`, `"hindi_schwa_
+deletion"`, `"bengali_final_vowel_deletion"`). Now border rules are data:
+`core/phonology.py`'s `BorderRule` (`substitutions` for a cross-syllable
+coda/onset rewrite, or `delete_nucleus`/`delete_if_previous_closed`/
+`delete_if_word_final` for inherent-vowel-style deletion) and
+`PairSubstitution`, read by one generic engine. The three original rules
+are re-expressed as data (Korean's one bundled `"korean_assimilation"` name
+split into three independently citable rules -- nasalization,
+lateralization, tensification -- so the new rule-count dial has real
+granularity) in `hindi.yaml`/`bengali.yaml`/`korean.yaml`'s own `border_
+rules` fields, proving the new engine covers what was already supported.
+
+**This section's own "open question, not yet resolved" is now resolved, as
+three separate stages, confirmed with the user across several rounds of
+feedback** (the user explicitly rejected reusing an existing dial for a
+related-but-distinct concern, more than once, favoring dial independence
+over convenience):
+
+1. **Rule selection** -- which rules a generated language has at all.
+   `phonology_gen._select_border_rules`, run once per language (not per
+   word), treats the *entire* curated `reference_languages` rule pool
+   (`BORDER_RULE_POOL`) as one lottery, not just the matched source(s)' own
+   rules (confirmed with the user: real typological color regardless of
+   whether a source is named). A candidate's weight starts at a low shared
+   baseline and is nudged toward certainty by its own origin profile's
+   match weight, scaled by the new, dedicated `TraitProfile.syllable_
+   border_selection_strictness` (default `0.0` -- no reuse of
+   `source_language_strictness`, even though naming a source already drives
+   plenty of other axes; the user asked explicitly not to let that happen
+   here by default). `TraitProfile.syllable_border_rule_count` (default
+   `None` -- each candidate rolls independently, so the count itself is
+   random) pins an exact count instead via weighted sampling without
+   replacement.
+2. **Per-rule firing rate** -- given a rule the language has, how often it
+   fires on a word whose structure meets its trigger. Each curated
+   `BorderRule` now carries its own `default_strictness` (data on the rule,
+   not a generation dial -- `1.0` for every rule ported so far, matching how
+   categorical real Hindi/Bengali/Korean border phenomena actually are).
+   `TraitProfile.syllable_border_strictness` (default `None`) uses each
+   selected rule's own `default_strictness` individually rather than one
+   flat rate for every rule; an explicit value overrides every selected
+   rule uniformly instead.
+3. **Application** -- `word_builder.build_word` rolls each of structure's
+   `border_rules` independently against stage 2's resolved rate, and hands
+   only the winners to `word_phonology.apply()`, which checks each one's
+   trigger at every syllable boundary and applies it when legal (skipping,
+   not forcing, an illegal result).
+
+A blended multi-profile source merges rule-by-rule via the lottery (stage
+1), not an all-or-nothing pick of one profile's whole rule set.
+
+**Deliberately out of scope this pass** (flagged by the user during
+planning, a real near-term follow-up rather than a trivial data addition):
+real English nasal place assimilation across a prefix morpheme boundary
+("impossible" not "inpossible", from underlying "in-" + a bilabial-initial
+root). Substitution-shaped, same as Korean's, but conditioned on a
+*morpheme* boundary -- whether this project's citation-form-only
+architecture still exposes that boundary at the point `word_phonology.
+apply` runs is an open question needing its own investigation, so it's a
+separate next plan, not folded into this one. Broadening the pool (English
+and any other curated profile with a real, citable border phenomenon) is
+the natural immediate follow-up now that the engine itself is in place.
+
+**Broadened once, already:** a follow-up survey across all 53 curated
+reference languages (see `architecture/OVERVIEW.md`'s own entry) added
+four more real, citable rules -- Japanese moraic-nasal place assimilation,
+Finnish /n/+/k/->[ŋk], Spanish coda-nasal place assimilation, and Nahuatl
+Nasal Labialization -- bringing the pool to 9. The same survey also
+surfaced several more real candidates not yet ported: some (Polish/
+Russian/Serbo-Croatian/Dutch voicing assimilation) fit the engine
+conceptually but need either a large literal pair list or a class-based
+trigger `BorderRule` doesn't support yet; others (Swedish/Norwegian /r/+
+dental retroflexion-with-merger, Tamil gemination, Yoruba vowel hiatus)
+need a genuinely new rule shape beyond substitution/nucleus-deletion; a
+few (Mongolian, Khmer, Nama, Quechua) are real but too contested or
+dialect-specific in the literature to cite as settled yet. `docs/
+LIMITATIONS.md` lists the current pool's exact membership.
 
 ## 6. User-supplied words as a source language (phonology slice done; remainder moved out)
 
