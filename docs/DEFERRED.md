@@ -160,7 +160,8 @@ multi-session feature.
 
   Still open, each its own well-bounded follow-up: `attested_onset_
   clusters`/`attested_coda_clusters` (literal cluster *identity*, not just
-  size -- deferred from pass 48) (S); `vowel_harmony` inference (needs
+  size) -- **done** (roadmap §6's phonology slice, see `architecture/
+  OVERVIEW.md`), this bullet was stale; `vowel_harmony` inference (needs
   more data than a handful of seed words reliably gives) (S); digraph/
   multi-letter grapheme inference (deferred from pass 49 -- a genuinely
   harder alignment problem) (M); `syllable_boundary_marker`/`orthography_
@@ -170,6 +171,32 @@ multi-session feature.
   -- evolution already doesn't use `weighted_profiles` for whole-scheme
   category, only narrower per-symbol fresh-rule generation during a
   reform event, a smaller, separate extension) (S).
+
+  **Moved here from `docs/ROADMAP.md` section 6** (its phonology slice is
+  done; these are the parts of that section's original scope that never
+  got close enough to actionable to keep occupying a roadmap slot):
+  - Wiring `phonology_gen._seed_structural_profile`'s pseudo reference
+    profile into consumers besides `generate_phonology` -- grammar,
+    romanization, real-word mixing, word classes, sound-change historical
+    affinities, and name adaptation each call `match_profiles_weighted`
+    separately and don't see it. Closer to pure plumbing than it sounds
+    (the derivation function already exists), but every field those
+    consumers would read stays at its "not curated" default anyway -- no
+    grammar typology, historical affinity, or `typical_*` worldbuilding
+    signal is honestly derivable from a handful of IPA words in the first
+    place, so this is low-value plumbing, not a missing derivation (M).
+  - Per-axis (not whole-profile) confidence scaling for the seed-word
+    pseudo-profile, the way `phoneme_character_frequency_strictness`
+    (roadmap §1 item 2) already does it -- today's version is whole-profile
+    (the pre-existing word-count weight, times one multiplier), a coarser,
+    cheaper instantiation of the Design principles section's own sketch,
+    not the finer one that sketch ultimately points toward (S-M).
+  - Multiple simultaneous *weighted* user word lists (as opposed to one
+    list at one weight) -- never asked for in practice and isn't built;
+    `--example`/`--examples-file` already combine into a single `spec.
+    seed_examples` tuple, so "multiple lists" would mean tagging individual
+    seed words with different source weights, a finer-grained feature than
+    anything else here (S).
 
 ## 5. Own script and font
 
