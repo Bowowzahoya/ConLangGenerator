@@ -708,6 +708,42 @@ class TraitProfile(BaseModel, frozen=True):
     whenever the current candidate pool actually has one. A no-op on an
     inventory with no diphthongs, or with nothing but diphthongs, at any
     value."""
+    cluster_inventory_strictness: float | None = Field(default=None, ge=0.0, le=1.0)
+    """Roadmap section 2's "Size" and "Identity" levels together: how hard
+    a legal onset/coda cluster set (pairs, triples, and quads alike) pulls
+    toward the matched source language(s)' own curated ``attested_
+    {onset,coda}_clusters``/``_triples``/``_quads``, and toward whether a
+    cluster onset/coda exists at all (``max_onset``/``max_coda`` beyond 1).
+    This mechanism already existed, entangled in the generic
+    ``source_language_strictness`` -- a user couldn't turn up "match the
+    source's own cluster inventory" without also turning up every *other*
+    thing that strictness controls (restricted-onset exclusion, coda-
+    profile category, ...). ``None`` (the default) falls back to
+    ``source_language_strictness`` exactly as before this field existed;
+    an explicit value decouples cluster-identity grading from the rest of
+    strictness. "Size" and "Identity" aren't split into their own fields:
+    both are fundamentally "which cluster shapes are even in the candidate
+    set," just at different granularities (whole-size vs. specific-shape),
+    so one dial covers both, the same way ``phoneme_inventory_strictness``
+    already covers many grouped phoneme-inventory decisions. See
+    ``generation/phonology_gen.generate_phonology``."""
+    cluster_frequency_strictness: float = Field(default=0.0, ge=0.0, le=1.0)
+    """Roadmap section 2's "Identity" level, the genuinely new half: once
+    a cluster is legal, how hard its own in-word *sampling weight* (not
+    just set membership) pulls toward how often real words in the matched
+    source(s) actually use that specific cluster, mined from their own
+    curated vocabulary (``generation/reference_languages/cluster_mining.
+    py``). Unlike ``cluster_inventory_strictness`` above, there was no
+    existing mechanism for this at all: a candidate cluster's weight was,
+    and without this still is by default, only the *product* of its own
+    members' individual prevalence (``word_builder._cluster_weight``),
+    blind to the cluster's own identity -- real "st" and "sk" get the same
+    weight if "s"/"t"/"k" happen to share a prevalence, even where real
+    "st" is far commoner. Default ``0.0`` is an exact no-op (today's
+    existing behavior); thin or empty mined data for the matched source(s)
+    (a profile's real-word corpus is often only ~400-500 words today --
+    see ``docs/ROADMAP.md``) honestly degrades toward "no clusters have a
+    mined signal," not a fabricated one."""
     salient_vocabulary_domains: tuple[str, ...] = ()
     """Subsistence/culture-driven vocabulary domains (e.g. "seafaring",
     "herding"). Folded into word-coining prompts via ``coining_context``

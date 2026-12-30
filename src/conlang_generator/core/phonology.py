@@ -507,6 +507,23 @@ class SyllableStructure(BaseModel, frozen=True):
     """The nucleus-position mirror of ``onset_symbol_multipliers``."""
     coda_symbol_multipliers: tuple[tuple[str, float], ...] = ()
     """The coda-position mirror of ``onset_symbol_multipliers``."""
+    onset_cluster_multipliers: tuple[tuple[tuple[str, ...], float], ...] = ()
+    """Roadmap section 2's "Identity" level, the cluster-level mirror of
+    ``onset_symbol_multipliers``: a multiplier on top of a candidate
+    onset cluster's own weight (itself the product of its members'
+    individual prevalence/multipliers -- see ``generation/word_builder.
+    py``'s ``_cluster_weight``), from how often that *whole cluster* is
+    actually used in the matched source language(s)' real vocabulary
+    (``generation/reference_languages/cluster_mining.py``, mined data,
+    not a hand-curated profile field). A cluster absent from this table
+    keeps its existing weight unchanged (multiplier ``1.0``) -- unlike
+    ``onset_symbol_multipliers``, this does not replace or compose with
+    per-symbol prevalence, it is purely about the pair/triple/quad's own
+    identity (real "st" and "sk" get the same weight without this, even
+    where real "st" is far commoner, since each symbol's own prevalence
+    is all ``_cluster_weight`` otherwise has to go on)."""
+    coda_cluster_multipliers: tuple[tuple[tuple[str, ...], float], ...] = ()
+    """The coda-position mirror of ``onset_cluster_multipliers``."""
     vowel_harmony: bool = False
     """Backness (front/back) vowel harmony -- see
     ``generation/word_builder.py``'s ``build_word``."""

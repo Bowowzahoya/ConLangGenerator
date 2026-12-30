@@ -428,6 +428,22 @@ def generate(
         "plain vowel (by its own prevalence only, no separate lever). 0.0 never prefers one; 1.0 always "
         "does whenever the inventory has at least one diphthong and one plain vowel to choose between.",
     ),
+    cluster_inventory_strictness: float = typer.Option(
+        None, "--cluster-inventory-strictness",
+        help="How hard a legal onset/coda cluster set (pairs, triples, and quads alike), and whether a "
+        "cluster onset/coda exists at all, pulls toward the matched source language(s)' own curated "
+        "attested clusters -- roadmap section 2's 'Size'/'Identity' levels, split out of the generic "
+        "--source-language-strictness so it can be turned up/down independently of everything else that "
+        "dial controls. Unset (default) falls back to --source-language-strictness exactly as before this "
+        "flag existed.",
+    ),
+    cluster_frequency_strictness: float = typer.Option(
+        None, "--cluster-frequency-strictness",
+        help="Once a cluster is legal, how hard its own in-word sampling weight pulls toward how often real "
+        "words in the matched source language(s) actually use that specific cluster, mined from their own "
+        "curated vocabulary. 0.0 (default) is a no-op -- a cluster's weight stays just the product of its "
+        "members' own individual prevalence, blind to the cluster's own identity.",
+    ),
     force_onset_exclude: list[str] = typer.Option(
         [], "--force-onset-exclude",
         help="Force a literal IPA symbol out of onset position entirely, guaranteed regardless of the normal "
@@ -753,6 +769,10 @@ def generate(
         traits = traits.model_copy(update={"cluster_generation_share": cluster_generation_share})
     if vowel_glide_generation_share is not None:
         traits = traits.model_copy(update={"vowel_glide_generation_share": vowel_glide_generation_share})
+    if cluster_inventory_strictness is not None:
+        traits = traits.model_copy(update={"cluster_inventory_strictness": cluster_inventory_strictness})
+    if cluster_frequency_strictness is not None:
+        traits = traits.model_copy(update={"cluster_frequency_strictness": cluster_frequency_strictness})
     if word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": word_strictness})
     if syllable_splice_rate is not None:

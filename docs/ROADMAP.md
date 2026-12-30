@@ -366,7 +366,7 @@ means level 2 and level 3 still don't compose as a literal nested "bucket"
 constraint. Revisit if a future pass actually needs that composition (e.g.
 a `place`-based marked-value extension).
 
-## 2. Onset/nucleus/coda-level generation (L, generation-share level done)
+## 2. Onset/nucleus/coda-level generation (L, done)
 
 Parallel cascade for clusters (onset/coda) and vowel glides (nucleus: single
 vowel vs. diphthong, and triphthong if that's ever built -- see `docs/CLI.md`
@@ -383,44 +383,48 @@ on diphthongs; triphthongs are currently unmodeled entirely), aimed at the
   design writeup. One shared dial each for onset+coda / diphthong+plain,
   not four independently-tuned ones -- nothing called for finer-grained
   control.
-- **Size** (level 4): `cluster_size_inventory_strictness` /
-  `vowel_glide_size_inventory_strictness` copy which cluster/glide *sizes*
-  exist at all; `cluster_size_frequency_strictness` /
-  `vowel_glide_size_frequency_strictness` copy how often each size is
-  actually used. Both confidence-scaled per the sparse-data mechanism. Not
-  yet built.
-- **Identity** (level 5): `cluster_inventory_strictness` -- which specific
-  clusters, sourced vs. random within the size envelope level 4 set.
-  `cluster_frequency_strictness` -- confidence-scaled frequency match. Not
-  yet built.
+- **Size (level 4) and Identity (level 5), cluster side -- done, as a
+  collapsed 2-field design, not the originally-sketched 4-field one.**
+  Investigation found that most of what these levels describe already
+  existed, entangled in the generic `source_language_strictness`: whether
+  a cluster onset/coda exists at all (`onset_cluster_probability`'s own
+  strictness term), and a strictness-graded pull toward the matched
+  source's own curated `attested_{onset,coda}_clusters`/triples/quads
+  (`sonority.grade_against_attested`, the triple/quad `_keep` roll) -- "Size"
+  and "Identity" are really the same kind of decision ("which cluster
+  shapes are even in the candidate set") at different granularities, not
+  two independent axes, so they share one dial: `cluster_inventory_
+  strictness` (`float | None`, default `None` -> falls back to
+  `source_language_strictness` exactly as before this field existed).
+  `cluster_frequency_strictness` (`float`, default `0.0`) is the one
+  genuinely new piece -- no existing mechanism weighted a *whole cluster's*
+  own real usage frequency at all (only the product of its members'
+  individual symbol prevalence); now mined directly from each profile's
+  own `real_lexicon` corpus (`generation/reference_languages/cluster_
+  mining.py`). See `docs/CLI.md` for the CLI flags and a live before/after
+  demo, `architecture/OVERVIEW.md` for the full design writeup.
+- **Size/Identity, vowel-glide side -- not needed, already covered by §1.**
+  A diphthong is just one more `Vowel` in the inventory (`v.diphthong=
+  True`), so its own inventory membership and frequency are already fully
+  governed by `phoneme_inventory_strictness`/`phoneme_frequency_
+  strictness` -- there's no separate "size envelope" concept for a glide
+  the way 2-vs-3-vs-4-consonant clusters have one, so no `vowel_glide_
+  size_*`/`vowel_glide_inventory_*` fields were built.
 
 **Known limitation, confirmed by a direct survey, not just assumed:** most
-curated reference profiles today have far too little curated triple/quad
-data for level 5 to mean much above pairs. Checked directly against all 53
-`REFERENCE_LANGUAGES` profiles: `attested_onset_triples` nonzero for only
-22/53 (median ~5-6 entries where present); `attested_onset_quads` nonzero
-for 2/53 (max 1 entry); coda triples 14/53, coda quads 1/53 (max 2). Pairs
-are much healthier (41/53 onset, 25/53 coda). A level-5 "Identity" dial
-would correctly soften toward the random baseline for triples/quads on
-most profiles -- the honest behavior to ship once levels 4/5 are built, not
-a bug to paper over with fake precision.
-
-**Concrete next step for levels 4/5, found but not yet acted on:** each
-profile's `generation.reference_languages.real_lexicon.real_words(name)`
-corpus (used today only by `conlang audit-lexicons`'s legality-only check
-and by real-word splicing/mixing) is far richer than the hand-curated
-`attested_*_clusters` lists above -- 400-494 real words for 36/53 profiles,
-never below 24 except one 4-word outlier (Nama). This is a genuinely
-mineable frequency source, but turning it into real per-cluster/per-glide
-frequency data (not just legality) is its own separate project: a new
-tokenization/aggregation pass, validation against the hand-curated lists,
-and a decision about how mined frequency composes with them. Raised
-directly with the user before starting the generation-share slice above
-(source the data first, or ship generation-share first, since it doesn't
-need the data at all?) -- decided to ship generation-share first; sourcing
-richer real-word data (IPA, or romanization with a known, exception-free
-mapping -- glosses aren't needed for phonological mining) is the right
-starting point whenever levels 4/5 actually begin.
+curated reference profiles have far too little curated triple/quad data for
+`cluster_inventory_strictness` to mean much above pairs, and the mined
+`cluster_frequency_strictness` signal is only as good as each profile's own
+~400-500-word `real_lexicon` corpus -- see item 9 below, raised by the user
+directly while scoping this item, for why that ceiling matters and what to
+do about it. Checked directly against all 53 `REFERENCE_LANGUAGES` profiles:
+`attested_onset_triples` nonzero for only 22/53 (median ~5-6 entries where
+present); `attested_onset_quads` nonzero for 2/53 (max 1 entry); coda
+triples 14/53, coda quads 1/53 (max 2). Pairs are much healthier (41/53
+onset, 25/53 coda). `cluster_inventory_strictness`/`cluster_frequency_
+strictness` correctly soften toward the random/unweighted baseline for
+triples/quads (and for any profile with a thin `real_lexicon`) rather than
+fabricating precision they don't have -- the honest behavior, not a bug.
 
 ## 3. Syllable-level generation (unscoped placeholder)
 
@@ -608,3 +612,37 @@ builds on real donor *phonetic* syllables) -- closer to a second parallel
 generation pipeline than a feature add. Revisit after §1-§7 land: the new
 tag/strictness plumbing they introduce may make the inversion considerably
 cheaper to retrofit than scoping it cold today.
+
+## 9. Richer real-word corpora for mining (data sourcing, not yet scoped)
+
+**Goal:** grow each curated reference profile's own `generation.reference_
+languages.real_lexicon.real_words(name)` corpus toward roughly 2000 words
+per profile where a real source feasibly allows it -- well beyond today's
+ceiling of 400-494 words for most of the 53 profiles (down to the low tens,
+or a single-digit handful, for a few thin-tail profiles: Nama, Sumerian,
+Navajo, ...). Pronunciation only -- a word's spelling plus its IPA (or a
+romanization with a known, reliable, exception-free sound mapping) is
+enough; a gloss/meaning is **not** required and this corpus does not need
+to stay aligned with the existing gloss-keyed core-vocabulary list used
+elsewhere (word selection, translation).
+
+**Why this matters now, not just in the abstract:** §2's `cluster_
+frequency_strictness` (done, above) is the first mechanism in this project
+to mine real per-cluster frequency directly from this corpus, and its own
+honesty is bounded by how much real data exists per profile -- a profile
+with only a few hundred words, and only a handful of examples of any given
+*triple* cluster, can't really distinguish "genuinely rare" from "just not
+sampled yet." Raised directly by the user while reviewing §2's own plan:
+confirmed that even the healthier 400-494-word profiles are, in the user's
+judgment, thinner than wanted for this kind of mining long-term, not just
+the obvious thin-tail outliers.
+
+**Why not scoped yet:** this is real sourcing/research work, not a code
+change against data already in the repo -- per-language source discovery
+(which real corpora exist, in what format, for which of the 53 profiles),
+licensing (many word-list/corpus sources carry their own terms), and format
+normalization (into this project's own `lexicons/<name>.yaml` shape,
+transcribed to this project's modeled phoneme set the way the existing
+curated lexicons already are) are all open questions. Scoping a concrete
+plan is the right next step before any code lands here, not something to
+decide inline while landing an unrelated feature.

@@ -586,9 +586,78 @@ who:  /tèwn/ -> /nɔí/
 
 Both dials are a single shared value for onset and coda (or diphthong and
 plain vowel) alike -- there's no separate per-position tuning, since
-nothing calls for it. Roadmap section 2 also names two further levels,
-*Size* (which cluster/glide sizes exist/are frequent) and *Identity*
-(which specific clusters) -- not yet built; see `docs/ROADMAP.md`.
+nothing calls for it.
+
+Roadmap section 2 also names two further levels, *Size* (which cluster
+sizes exist/are frequent) and *Identity* (which specific clusters) --
+mostly already covered by the generic `--strictness`/`--source-language`
+machinery (whether a cluster onset/coda exists at all, and a strictness-
+graded pull toward the matched source's own curated attested clusters),
+just not exposed as its own dial until now. `--cluster-inventory-
+strictness` splits that out, the same way `--phoneme-inventory-
+strictness` was already split out of the old monolithic `--strictness`:
+unset (default) falls back to `--strictness` exactly as before this flag
+existed; an explicit value decouples cluster-identity grading from every
+*other* thing `--strictness` controls. Verified at the same seed, with
+`--strictness 0.0` fixed so only cluster identity itself moves:
+
+```bash
+conlang generate --prompt "a test language" --name eng-cis-on --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --cluster-inventory-strictness 1.0
+conlang generate --prompt "a test language" --name eng-cis-off --seed 1 \
+  --source-language English --strictness 0.0 --llm fake --cluster-inventory-strictness 0.0
+```
+
+At `0.0` the onset set is the full sonority-legal space (over 140 pairs for
+English's own consonant inventory); at `1.0` it narrows hard to English's
+own 14 curated attested pairs (`pr`, `tr`, `kr`, `gl`, `gr`, `sp`, `st`,
+`sn`, `ʃr`, `fl`, `fr`, `fj`, `θr`, `mj`). The shift shows up throughout the
+generated lexicon (`--cluster-inventory-strictness 0.0` vs. `1.0`):
+
+```
+go:    /ʃà/ -> /trip/
+also:  /ˈwə́jpzœý/ -> /frɪ/
+cruel: /zà/ -> /ˈtɐprir/
+arm:   /nò/ -> /ʃra/
+blue:  /ˈdøːˈmjeíʃjǽb/ -> /fjin/
+heat:  /ŋò/ -> /θræmˈlojɑm/
+egg:   /naín/ -> /mɑʔmjaˈnuʔ/
+```
+
+Identity's other half, "once a cluster is legal, how often is *this
+specific* one actually used" (as opposed to a same-prevalence-product
+competitor), is `--cluster-frequency-strictness` -- the genuinely new
+piece, since no existing mechanism tracked a whole cluster's own real
+usage frequency at all (only the product of its two members' individual
+symbol prevalence). It's mined directly from the matched source's own
+curated real-word vocabulary (`generation/reference_languages/cluster_
+mining.py`), the same ~400-500-word corpus `docs/ROADMAP.md` now also
+flags as too thin to lean on *too* heavily long-term. Default `0.0` is a
+no-op; saved `phonology.yaml` shows the effect directly at `1.0` (English's
+own real words use `br`/`fr` far more than `bj`/`fj`, even though all four
+are equally legal attested pairs):
+
+```bash
+conlang generate --prompt "a test language" --name eng-cfs-on --seed 1 \
+  --source-language English --strictness 0.0 --llm fake \
+  --cluster-inventory-strictness 1.0 --cluster-frequency-strictness 1.0
+```
+
+```yaml
+onset_cluster_multipliers:
+  - [[p, l], 0.5]
+  - [[b, l], 1.0]
+  - [[b, r], 2.0]      # very_common in English's own real words
+  - [[b, j], 0.15]     # rare
+  - [[t, r], 1.0]
+  - [[d, r], 0.5]
+  - [[f, r], 2.0]      # very_common
+  - [[f, j], 0.15]     # rare
+  - [[θ, r], 0.5]
+```
+
+`--cluster-frequency-strictness 0.0` (the default) leaves this list empty --
+every legal cluster keeps its plain symbol-product weight, same as today.
 
 Seed words also bias *spelling*, but only for a word whose own letter count
 exactly matches its own sound count (no digraph guessing -- a word like "sh"

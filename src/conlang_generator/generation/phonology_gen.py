@@ -1764,6 +1764,44 @@ def _resolve_position_multipliers(
     return tuple(result)
 
 
+def _resolve_cluster_multipliers(
+    clusters: tuple[tuple[str, ...], ...],
+    weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...],
+    strictness: float,
+    position: str,
+) -> tuple[tuple[tuple[str, ...], float], ...]:
+    """The whole-cluster mirror of ``_resolve_position_multipliers``: this
+    run's own in-word sampling-weight multiplier per *whole cluster*
+    (pair, triple or quad alike), from each matched profile's own real-
+    word cluster-usage frequency -- ``cluster_mining.mined_cluster_tiers``,
+    derived data mined from the profile's curated vocabulary rather than a
+    hand-curated ``ReferenceLanguageProfile`` field, so looked up by
+    profile name (a local import avoids a real import cycle: ``cluster_
+    mining`` imports ``lexicon_audit``, which imports this module at its
+    own top level) instead of read off the profile object directly.
+    ``position`` is ``"onset"`` or ``"coda"``. A no-op (``()``) at
+    ``strictness<=0`` or with no matched profile, same guarantee as every
+    other axis in this module."""
+    from conlang_generator.generation.reference_languages import cluster_mining
+
+    if not weighted_profiles or strictness <= 0.0:
+        return ()
+    result = []
+    for cluster in clusters:
+        weighted_tier_values = []
+        for profile, weight in weighted_profiles:
+            onset_tiers, coda_tiers = cluster_mining.mined_cluster_tiers(profile.name)
+            for tier, members in (onset_tiers if position == "onset" else coda_tiers).items():
+                if cluster in members:
+                    weighted_tier_values.append((_FREQUENCY_TIER_WEIGHTS[tier], weight))
+        if not weighted_tier_values:
+            continue
+        total_weight = sum(weight for _, weight in weighted_tier_values)
+        target = sum(value * weight for value, weight in weighted_tier_values) / total_weight
+        result.append((cluster, 1.0 + strictness * (target - 1.0)))
+    return tuple(result)
+
+
 _PHONEME_CHARACTER_FREQUENCY_CONFIDENCE_THRESHOLD = 2.0
 """How many distinct tiered symbols bearing a marked axis (pooled across
 every matched profile's own ``{position}_frequency_tiers``) it takes for
@@ -2145,6 +2183,16 @@ def generate_phonology(
     phoneme_character_frequency_strictness = (
         traits.phoneme_character_frequency_strictness if reference_profiles else 0.0
     )
+    # Roadmap section 2's "Size"/"Identity" levels: every cluster/triple/quad
+    # set-membership decision below used to ride on the single generic
+    # `strictness`, with no way to turn it up/down independently of every
+    # *other* thing `strictness` controls (restricted-onset exclusion,
+    # coda-profile category, ...). `None` (the default) preserves that
+    # exactly; an explicit value decouples cluster identity from the rest.
+    cluster_strictness = (
+        traits.cluster_inventory_strictness if traits.cluster_inventory_strictness is not None else strictness
+    )
+    cluster_frequency_strictness = traits.cluster_frequency_strictness if reference_profiles else 0.0
 
     seed_ipa_text = "".join(example.ipa or "" for example in spec.seed_examples)
     seed_tokenizer_pool = _seed_tokenizer_pool(consonant_symbol_pool, vowel_symbol_pool, reference_profiles)
@@ -2210,7 +2258,7 @@ def generate_phonology(
     onset_pairs = sonority.legal_onset_pairs(consonants)
     if excluded_onset_consonants:
         onset_pairs = tuple(p for p in onset_pairs if p[0] not in excluded_onset_consonants and p[1] not in excluded_onset_consonants)
-    if reference_profiles and strictness > 0.0:
+    if reference_profiles and cluster_strictness > 0.0:
         # Attested-cluster whitelisting: a plain union regardless of
         # weight, same "a permissive floor doesn't weight down" rule
         # `_resolve_pair_restriction`'s own whitelist branch documents.
@@ -2218,17 +2266,17 @@ def generate_phonology(
         onset_pairs = sonority.with_attested(onset_pairs, tuple(sorted(attested_onset_clusters)), consonants)
         if excluded_onset_consonants:
             onset_pairs = tuple(p for p in onset_pairs if p[0] not in excluded_onset_consonants and p[1] not in excluded_onset_consonants)
-        onset_pairs = sonority.grade_against_attested(rng, onset_pairs, tuple(attested_onset_clusters), strictness)
+        onset_pairs = sonority.grade_against_attested(rng, onset_pairs, tuple(attested_onset_clusters), cluster_strictness)
     onset_cluster_probability = 0.5
     if weighted_profiles:
         weighted_allows_onset_cluster = min(
             1.0, sum(weight for profile, weight in weighted_profiles if profile.max_onset >= 2)
         )
         onset_cluster_probability = 0.1 + weighted_allows_onset_cluster * (0.85 - 0.1)
-        if strictness > 0.0:
+        if cluster_strictness > 0.0:
             onset_cluster_probability = biased_probability(
                 onset_cluster_probability,
-                strictness * weighted_allows_onset_cluster if weighted_allows_onset_cluster > 0.0 else -strictness,
+                cluster_strictness * weighted_allows_onset_cluster if weighted_allows_onset_cluster > 0.0 else -cluster_strictness,
             )
     max_onset = 2 if onset_pairs and rng.random() < onset_cluster_probability else 1
     allowed_onset_clusters = (
@@ -2322,13 +2370,13 @@ def generate_phonology(
                 dict.fromkeys(excluded_coda_onset_boundary_pairs + tuple((d, v) for d in devoiced for v in voiceless_obstruents))
             )
         coda_pairs = sonority.exclude_final(sonority.legal_coda_pairs(consonants), excluded_coda_consonants)
-        if reference_profiles and strictness > 0.0:
+        if reference_profiles and cluster_strictness > 0.0:
             attested_coda_clusters = frozenset().union(*(p.attested_coda_clusters for p, _ in weighted_profiles))
             coda_pairs = sonority.exclude_final(
                 sonority.with_attested(coda_pairs, tuple(sorted(attested_coda_clusters)), consonants),
                 excluded_coda_consonants,
             )
-            coda_pairs = sonority.grade_against_attested(rng, coda_pairs, tuple(attested_coda_clusters), strictness)
+            coda_pairs = sonority.grade_against_attested(rng, coda_pairs, tuple(attested_coda_clusters), cluster_strictness)
         # Reference-biased the same shape onset_cluster_probability above
         # already is, keyed on max_coda instead of max_onset -- without
         # this, the roll below stays a flat, uncurated 0.3 regardless of
@@ -2342,10 +2390,10 @@ def generate_phonology(
                 1.0, sum(weight for max_coda_value, weight in curated_max_coda_weighted if max_coda_value >= 2)
             )
             coda_cluster_probability = 0.1 + weighted_allows_coda_cluster * (0.85 - 0.1)
-            if strictness > 0.0:
+            if cluster_strictness > 0.0:
                 coda_cluster_probability = biased_probability(
                     coda_cluster_probability,
-                    strictness * weighted_allows_coda_cluster if weighted_allows_coda_cluster > 0.0 else -strictness,
+                    cluster_strictness * weighted_allows_coda_cluster if weighted_allows_coda_cluster > 0.0 else -cluster_strictness,
                 )
         if coda_pairs and rng.random() < coda_cluster_probability:
             max_coda, allowed_coda_consonants, allowed_coda_clusters = (
@@ -2425,7 +2473,7 @@ def generate_phonology(
     coda_triples: tuple[tuple[str, str, str], ...] = ()
     onset_quads: tuple[tuple[str, str, str, str], ...] = ()
     coda_quads: tuple[tuple[str, str, str, str], ...] = ()
-    if reference_profiles and strictness > 0.0:
+    if reference_profiles and cluster_strictness > 0.0:
         # Own rng, so a language with no curated triples spends no draws at
         # all and every seeded generation stays byte-identical.
         triple_rng = random.Random(f"{spec.seed}:triples")
@@ -2436,7 +2484,7 @@ def generate_phonology(
                 t for t in frozenset().union(*clusters)
                 if all(s in symbols for s in t) and allowed_first(t)
             ))
-            return tuple(t for t in usable if triple_rng.random() < strictness)
+            return tuple(t for t in usable if triple_rng.random() < cluster_strictness)
 
         onset_ok = lambda t: not any(s in excluded_onset_consonants for s in t)
         coda_ok = lambda t: t[-1] not in excluded_coda_consonants and t[-1] not in restricted_coda
@@ -2446,6 +2494,23 @@ def generate_phonology(
         if max_coda >= 2:
             coda_triples = _keep([p.attested_coda_triples for p, _ in weighted_profiles], coda_ok)
             coda_quads = _keep([p.attested_coda_quads for p, _ in weighted_profiles], coda_ok)
+
+    # Roadmap section 2's "Identity" level, the genuinely new piece:
+    # `cluster_frequency_strictness` biases each legal cluster's own
+    # in-word *sampling weight* (not just whether it's in the candidate set
+    # at all) toward how often real words in the matched source(s) actually
+    # use it, mined from their own curated vocabulary (`cluster_mining`) --
+    # the per-cluster mirror of `onset_symbol_multipliers`/`coda_symbol_
+    # multipliers` above, which only ever weight a cluster by the *product*
+    # of its members' own individual prevalence, blind to the cluster's own
+    # identity (real "st" and "sk" get the same weight today if "s"/"t"/"k"
+    # happen to share a prevalence, even though real "st" is far commoner).
+    onset_cluster_multipliers = _resolve_cluster_multipliers(
+        allowed_onset_clusters + onset_triples + onset_quads, weighted_profiles, cluster_frequency_strictness, "onset",
+    )
+    coda_cluster_multipliers = _resolve_cluster_multipliers(
+        allowed_coda_clusters + coda_triples + coda_quads, weighted_profiles, cluster_frequency_strictness, "coda",
+    )
 
     # Explicit per-symbol overrides, applied last so they win outright over
     # whatever the normal reference-profile-driven roll above decided --
@@ -2496,6 +2561,8 @@ def generate_phonology(
         onset_symbol_multipliers=onset_symbol_multipliers,
         nucleus_symbol_multipliers=nucleus_symbol_multipliers,
         coda_symbol_multipliers=coda_symbol_multipliers,
+        onset_cluster_multipliers=onset_cluster_multipliers,
+        coda_cluster_multipliers=coda_cluster_multipliers,
         vowel_harmony=vowel_harmony,
     )
 

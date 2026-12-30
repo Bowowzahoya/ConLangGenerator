@@ -10780,3 +10780,97 @@ reading code or one-off ad hoc scripts.
   **Deliberately still not done this pass**: roadmap section 2's Size (level 4) and Identity (level 5) --
   genuinely data-blocked per the survey above, and a larger, separate project once the real-word-corpus-
   mining question is addressed.
+
+- **Roadmap section 2, Size (level 4) and Identity (level 5): `cluster_inventory_strictness`/`cluster_
+  frequency_strictness`.** Investigating before planning found that most of what the roadmap calls "Size"
+  and "Identity" already existed, entangled in the generic `source_language_strictness`, not exposed as its
+  own field: `phonology_gen.generate_phonology` already called `sonority.with_attested` + `sonority.
+  grade_against_attested(rng, pairs, attested, strictness)` for both onset and coda pairs -- a strictness-
+  graded pull toward the matched profile's own curated `attested_{onset,coda}_clusters` *set*, already
+  exactly "Identity" at the pair level. Triple/quad clusters were already included via a per-item roll at
+  rate `strictness` (the `_keep` closure). Whether `max_onset` is `1` or `2` at all was already strictness-
+  graded via `onset_cluster_probability`'s own strictness term -- already "Size" at the coarsest (1-vs-
+  cluster) level. The actual gap was narrower than the roadmap's own 4-field sketch implied: (1) no dedicated
+  dial -- every decision above rode on the single generic `strictness`, so a user couldn't turn up "match the
+  source's own cluster inventory" without also turning up restricted-onset exclusion, coda-profile category,
+  and everything else that dial controls; (2) no real cluster-*frequency* signal anywhere -- `word_builder.
+  _cluster_weight` only ever weighted a candidate cluster by the *product* of its two members' own individual
+  symbol prevalence, never by how often that specific whole cluster is actually used in the source ("st" and
+  "sk" got the same weight if "s"/"t"/"k" happened to share a prevalence, even though real "st" is far
+  commoner).
+
+  Collapsed the roadmap's originally-sketched 4 fields (`cluster_size_inventory_strictness`/`_frequency_
+  strictness`, `cluster_inventory_strictness`/`_frequency_strictness`) into 2, mirroring how §1's own
+  `phoneme_inventory_strictness`/`phoneme_frequency_strictness` split already covers many grouped phoneme-
+  level decisions under one dial each, not one dial per phonological feature: `cluster_inventory_strictness`
+  (`float | None`, default `None` -> falls back to `source_language_strictness` exactly as before this field
+  existed) takes over every existing cluster/triple/quad *set-membership* decision above (`grade_against_
+  attested` calls for both onset and coda, the triple/quad `_keep` roll, `onset_cluster_probability`'s and its
+  coda mirror `coda_cluster_probability`'s strictness terms) -- covers "Size" and "Identity" together, since
+  both are fundamentally "which cluster shapes are even in the candidate set," just at different granularities
+  (whole-size vs. specific-shape). `cluster_frequency_strictness` (`float`, default `0.0`) is the genuinely new
+  half: biases a legal cluster's own in-word *sampling weight* toward how often real words in the matched
+  source(s) actually use it.
+
+  **Where the new per-cluster frequency data comes from:** a new module, `generation/reference_languages/
+  cluster_mining.py`'s `mined_cluster_tiers(name)`, mines each profile's own `real_lexicon.real_words(name)`
+  corpus directly -- no external data needed to ship this pass. Reuses `lexicon_audit._tokens`/`_known_
+  symbols` rather than building a second tokenizer. Per word, every maximal non-vowel run (mirroring
+  `phonology_gen._consonant_runs`'s own vowel-delimited run extraction, but over already-tokenized `(symbol,
+  is_vowel)` pairs) of length >= 2 is a candidate cluster -- every run but the last is onset-side, the last is
+  the unambiguous word-final coda. Counted as a per-word *set* before `Counter.update`, so a cluster recurring
+  twice in one word (two separate runs, or the same run counted differently) only adds 1 to its own count --
+  the same word-type-not-token discipline the seed-word mining fix from an earlier pass established, with the
+  same bug to avoid (`Counter.update(dict.fromkeys(...))` silently turning every count into `None`). Bucketed
+  into the same `very_common`/`common`/`uncommon`/`rare` tier names (and the same `FREQUENCY_TIER_WEIGHTS`
+  scale) `{onset,coda}_frequency_tiers` already use, but *separately per cluster size* (pairs vs. triples vs.
+  quads, merged back together only after bucketing) -- otherwise a triple's own rarity would be judged against
+  every pair's much higher raw count instead of against other triples. Deliberately not a
+  `ReferenceLanguageProfile` field: this is derived data computed from real words, not hand-curated, so it
+  stays a separate, `lru_cache`d, computed-on-demand lookup, the same shape `lexicon_audit.profile_structure`/
+  `_known_symbols` already use for other derived-not-curated data. A thin or empty corpus degrades to `{}` for
+  a position -- an honest abstain, not a fabricated signal, same convention every other optional profile field
+  already uses.
+
+  **Consuming it:** `phonology_gen._resolve_cluster_multipliers(clusters, weighted_profiles, strictness,
+  position)` is the whole-cluster mirror of the existing `_resolve_position_multipliers`, keyed by cluster
+  tuple instead of symbol, with a *local* import of `cluster_mining` (a real cycle otherwise: `cluster_mining`
+  imports `lexicon_audit`, which imports `phonology_gen` at its own module top level). `word_builder._cluster_
+  weight` gained an optional `cluster_multipliers` parameter, applied as one more multiplicative factor on top
+  of the existing two-symbol product; `_build_onset`/`_build_coda` pass `structure.onset_cluster_multipliers`/
+  `coda_cluster_multipliers` into their existing `_cluster_weight` calls -- no new parameter threading through
+  `build_word`/`lexicon_gen`/`generator.py` was needed (unlike the generation-share pass above), since this
+  data lives on the per-language `SyllableStructure` object itself, computed once in `generate_phonology`, not
+  a per-word trait. Two new `SyllableStructure` fields, `onset_cluster_multipliers`/`coda_cluster_multipliers`
+  (`tuple[tuple[tuple[str, ...], float], ...]`), same tuple-of-pairs shape as the existing `onset_symbol_
+  multipliers`/`coda_symbol_multipliers`, just keyed by cluster tuple instead of single symbol.
+
+  **Vowel-glide side, confirmed to need nothing:** the roadmap sketches glide-side mirrors
+  (`vowel_glide_size_inventory_strictness`/`_frequency_strictness`). They don't have independent content to
+  add -- a diphthong is just one more `Vowel` in `PhonemeInventory.vowels`, so its inventory membership and
+  frequency are already fully governed by §1's existing `phoneme_inventory_strictness`/`phoneme_frequency_
+  strictness`; there's no separate "size envelope" for a glide the way 2-vs-3-vs-4-consonant clusters have
+  one. No fields built for this side -- confirmed as a finding, not an oversight.
+
+  New tests: `tests/test_cluster_mining.py` (the mining function directly, with `real_words` monkeypatched to
+  a small hand-built fixture so exact counts/tiers are fully controlled -- word-type-not-token dedup, per-size-
+  separate bucketing proven by a triple that would land in a different tier if merged with pairs, empty/thin-
+  corpus and no-tokens-at-all abstain, `lru_cache` behavior); `tests/test_cluster_inventory_strictness.py`
+  (`_resolve_cluster_multipliers` directly against a real matched profile, English, same "the function is the
+  ground truth" rationale `test_phoneme_frequency_strictness.py` already documents for its own per-symbol
+  mirror; a seed-matched regression proving `cluster_inventory_strictness=None` is byte-identical to passing
+  the general strictness value explicitly; a decoupling test with `source_language_strictness=0.0,
+  cluster_inventory_strictness=1.0` showing cluster identity still narrows hard while every other strictness-
+  gated behavior stays off; `cluster_frequency_strictness=0.0` no-op; a defaults-unaffected guard). Live-
+  verified on a real generated English-sourced conlang (seed 1, `source_language_strictness=0.0`):
+  `--cluster-inventory-strictness 0.0` (the full ~140-pair sonority-legal space) vs. `1.0` (English's own 14
+  curated attested pairs: `pr`/`tr`/`kr`/`gl`/`gr`/`sp`/`st`/`sn`/`ʃr`/`fl`/`fr`/`fj`/`θr`/`mj`) visibly narrows
+  the generated lexicon's own onset clusters (e.g. "go": `/ʃà/` -> `/trip/`; "arm": `/nò/` -> `/ʃra/`); at
+  `cluster_inventory_strictness=1.0`, `--cluster-frequency-strictness 1.0` populates `phonology.yaml`'s
+  `onset_cluster_multipliers` with English's own real mined skew (`br`/`fr` at `2.0`, very_common, vs. `bj`/
+  `fj` at `0.15`, rare) where `0.0` leaves it empty. Full suite: 2619 passed, 17 skipped, 0 regressions.
+
+  **Raised by the user while reviewing this pass's own plan, not yet acted on:** even the healthier 400-494-
+  word `real_lexicon` profiles are thinner than wanted for this kind of mining long-term -- added as roadmap
+  item 9 (data sourcing toward ~2000 words/profile, pronunciation only, no gloss needed), explicitly scoped as
+  separate research/sourcing work, not a code change against data already in the repo.

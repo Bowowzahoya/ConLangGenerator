@@ -50,11 +50,17 @@ def weighted_choice(rng: random.Random, options: tuple, multipliers: dict[str, f
     return rng.choices(options, weights=weights)[0]
 
 
-def _cluster_weight(cluster: tuple[str, str], by_symbol: dict[str, float], multipliers: dict[str, float] | None = None) -> float:
+def _cluster_weight(
+    cluster: tuple[str, str],
+    by_symbol: dict[str, float],
+    multipliers: dict[str, float] | None = None,
+    cluster_multipliers: dict[tuple[str, ...], float] | None = None,
+) -> float:
     m = multipliers or {}
     w0 = by_symbol.get(cluster[0], 0.001) * m.get(cluster[0], 1.0)
     w1 = by_symbol.get(cluster[1], 0.001) * m.get(cluster[1], 1.0)
-    return max(w0 * w1, 0.001)
+    cluster_m = (cluster_multipliers or {}).get(cluster, 1.0)
+    return max(w0 * w1 * cluster_m, 0.001)
 
 
 def _cluster_draw_rates(
@@ -95,6 +101,7 @@ def _build_onset(
     if structure.max_onset == 0:
         return ()
     onset_multipliers = dict(structure.onset_symbol_multipliers)
+    onset_cluster_multipliers = dict(structure.onset_cluster_multipliers)
     excluded_first = structure.excluded_initial_onset_consonants if initial else ()
     pair_rate, triple_rate = _cluster_draw_rates(cluster_generation_share, 0.3, 0.1)
     # Only a language with curated triples spends this draw (see `allowed_onset_triples`).
@@ -115,7 +122,9 @@ def _build_onset(
             )
         if triples:
             by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
-            return rng.choices(triples, weights=[_cluster_weight(c, by_symbol, onset_multipliers) for c in triples])[0]
+            return rng.choices(
+                triples, weights=[_cluster_weight(c, by_symbol, onset_multipliers, onset_cluster_multipliers) for c in triples]
+            )[0]
     if structure.max_onset >= 2 and structure.allowed_onset_clusters and rng.random() < pair_rate:
         clusters = tuple(c for c in structure.allowed_onset_clusters if c[0] not in excluded_first) or structure.allowed_onset_clusters
         if structure.allowed_onset_nucleus_pairs is not None:
@@ -132,7 +141,7 @@ def _build_onset(
                 clusters, key=lambda c: c[0], is_legal=lambda s: structure.is_valid_boundary(prev_coda_final, s)
             )
         by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
-        weights = [_cluster_weight(c, by_symbol, onset_multipliers) for c in clusters]
+        weights = [_cluster_weight(c, by_symbol, onset_multipliers, onset_cluster_multipliers) for c in clusters]
         return rng.choices(clusters, weights=weights)[0]
     candidates = inventory.consonants
     if excluded_first:
@@ -174,6 +183,7 @@ def _build_coda(
     if structure.max_coda == 0 or rng.random() < 0.4:
         return ()
     coda_multipliers = dict(structure.coda_symbol_multipliers)
+    coda_cluster_multipliers = dict(structure.coda_cluster_multipliers)
     by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
     pair_rate, triple_rate = _cluster_draw_rates(cluster_generation_share, 0.2, 0.08)
 
@@ -191,14 +201,16 @@ def _build_coda(
         )
         if triples:
             by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
-            return rng.choices(triples, weights=[_cluster_weight(c, by_symbol, coda_multipliers) for c in triples])[0]
+            return rng.choices(
+                triples, weights=[_cluster_weight(c, by_symbol, coda_multipliers, coda_cluster_multipliers) for c in triples]
+            )[0]
     if structure.max_coda >= 2 and structure.allowed_coda_clusters and rng.random() < pair_rate:
         clusters = tuple(
             c for c in structure.allowed_coda_clusters
             if is_legal_nucleus_coda(c[0]) and not (final and c[-1] in structure.excluded_final_coda_consonants)
         )
         if clusters:
-            weights = [_cluster_weight(c, by_symbol, coda_multipliers) for c in clusters]
+            weights = [_cluster_weight(c, by_symbol, coda_multipliers, coda_cluster_multipliers) for c in clusters]
             return rng.choices(clusters, weights=weights)[0]
         # No coda cluster is nucleus-coda-legal for this specific vowel --
         # fall through to the single-consonant branch below rather than
