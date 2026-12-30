@@ -592,8 +592,6 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
             source_language_weights=spec.traits.source_language_weights,
             syllable_splice_rate=spec.traits.syllable_splice_rate,
             syllable_splice_deviation_rate=spec.traits.syllable_splice_deviation_rate,
-            cluster_generation_share=spec.traits.cluster_generation_share,
-            vowel_glide_generation_share=spec.traits.vowel_glide_generation_share,
         )
 
     def normalized_form(romanization_str: str) -> str:

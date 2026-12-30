@@ -373,16 +373,26 @@ vowel vs. diphthong, and triphthong if that's ever built -- see `docs/CLI.md`
 on diphthongs; triphthongs are currently unmodeled entirely), aimed at the
 "legal by sonority sequencing but implausible for this source" problem.
 
-- **Generation share -- done.** `cluster_generation_share` -- what fraction
-  of onsets/codas in generated words are drawn as a whole curated cluster
-  vs. a single consonant, wherever a legal cluster exists for that
-  position. `vowel_glide_generation_share` -- same idea, for nuclei
-  (diphthong vs. plain vowel). Both default unset (`None`), reproducing
-  today's existing behavior exactly -- see `docs/CLI.md` for the CLI flags
-  and a live before/after demo, `architecture/OVERVIEW.md` for the full
-  design writeup. One shared dial each for onset+coda / diphthong+plain,
-  not four independently-tuned ones -- nothing called for finer-grained
-  control.
+- **Generation share -- done, then retired and replaced.** Originally
+  shipped as `cluster_generation_share`/`vowel_glide_generation_share`: a
+  dial for how often a generated onset/coda/nucleus uses a whole cluster
+  or diphthong rather than a single consonant/vowel, wherever one is
+  legal. A real demo against this dial (regenerating a saved language at
+  `1.0` on both) revealed it didn't match the actual intent behind this
+  roadmap item: a single sound was meant to be treated as the size-1 case
+  of the *same* distribution a cluster/diphthong competes in, not a
+  separate fallback reached only when an independent cluster roll fails.
+  Both fields were removed outright; `word_builder._build_onset`/
+  `_build_coda`/`_choose_nucleus` now draw every legal realization at a
+  position (every single consonant/vowel *and* every legal pair/triple/
+  quad or diphthong) from one flat pool, weighted by each candidate's own
+  prevalence/frequency, in a single draw. There's no dial left for "how
+  often" as its own axis -- it falls directly out of `cluster_inventory_
+  strictness`/`cluster_frequency_strictness` below (which candidates are
+  legal, and their relative weight), the same machinery that already
+  governs *which* cluster shows up. See `docs/CLI.md` for the CLI-level
+  write-up and a live before/after demo, `architecture/OVERVIEW.md` for
+  the full design writeup including this correction.
 - **Size (level 4) and Identity (level 5), cluster side -- done, as a
   collapsed 2-field design, not the originally-sketched 4-field one.**
   Investigation found that most of what these levels describe already

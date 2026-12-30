@@ -413,21 +413,6 @@ def generate(
         "behavior exactly; 0.0 drops their phonological influence entirely (e.g. words given only to fix "
         "irregular forms). Only meaningful alongside resolved seed words.",
     ),
-    cluster_generation_share: float = typer.Option(
-        None, "--cluster-generation-share",
-        help="What fraction (0.0-1.0) of onsets/codas in generated words are drawn as a whole legal "
-        "cluster rather than a single consonant, wherever a legal cluster exists for that position -- "
-        "one shared dial for onset and coda alike. Unset (default) reproduces today's existing, unexposed "
-        "draw rates exactly. 0.0 means a word never uses a whole cluster even where one would be legal; "
-        "1.0 means it always does whenever the legal-cluster set for that position is non-empty.",
-    ),
-    vowel_glide_generation_share: float = typer.Option(
-        None, "--vowel-glide-generation-share",
-        help="What fraction (0.0-1.0) of syllable nuclei are a diphthong rather than a single plain vowel, "
-        "on a language whose inventory has both. Unset (default) draws a diphthong the same way as any "
-        "plain vowel (by its own prevalence only, no separate lever). 0.0 never prefers one; 1.0 always "
-        "does whenever the inventory has at least one diphthong and one plain vowel to choose between.",
-    ),
     cluster_inventory_strictness: float = typer.Option(
         None, "--cluster-inventory-strictness",
         help="How hard a legal onset/coda cluster set (pairs, triples, and quads alike), and whether a "
@@ -765,10 +750,6 @@ def generate(
         )
     if examples_source_weight is not None:
         traits = traits.model_copy(update={"examples_source_weight": examples_source_weight})
-    if cluster_generation_share is not None:
-        traits = traits.model_copy(update={"cluster_generation_share": cluster_generation_share})
-    if vowel_glide_generation_share is not None:
-        traits = traits.model_copy(update={"vowel_glide_generation_share": vowel_glide_generation_share})
     if cluster_inventory_strictness is not None:
         traits = traits.model_copy(update={"cluster_inventory_strictness": cluster_inventory_strictness})
     if cluster_frequency_strictness is not None:

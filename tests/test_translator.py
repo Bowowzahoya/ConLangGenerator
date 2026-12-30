@@ -386,9 +386,13 @@ def test_lexical_tone_sandhi_changes_not_before_a_real_falling_tone_neighbor():
     # formation pass's own core-lexicon planning pre-pass made every
     # eligible gloss roll `compound_likelihood` during generation itself --
     # same "seed-shift from new content" pattern documented elsewhere in
-    # this project's history.)
+    # this project's history. Re-found again, seed=3 -> 5, after `word_
+    # builder._build_onset`/`_build_coda`/`_choose_nucleus` were rewritten
+    # to draw from one flat weighted pool instead of a cascade of
+    # independent cluster-vs-single rolls, changing how many `rng` draws
+    # each syllable consumes.)
     traits = TraitProfile(source_languages=("Mandarin",), source_language_strictness=1.0)
-    language = generate_language("T", GenerationSpec(prompt="p", seed=3, traits=traits), FakeLLMClient())
+    language = generate_language("T", GenerationSpec(prompt="p", seed=5, traits=traits), FakeLLMClient())
     assert language.tone_system.lexical_sandhi  # sanity: the curated rules are actually present
     not_entry = language.lexicon.by_gloss("not")
     plan = sentence_planner.plan_sentence("the mountain is not high", language, FakeLLMClient())

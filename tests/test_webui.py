@@ -465,11 +465,15 @@ def test_lexicon_entries_report_their_own_real_spoken_sandhi_form(client):
     # Rule fires on it -- same "seed-shift from new content" pattern
     # documented elsewhere in this project's history. Re-found again,
     # seed=17 -> 40, after the romanization rng split (docs/ROADMAP.md
-    # section 7) shifted downstream draws the same way.
+    # section 7) shifted downstream draws the same way. Re-found again,
+    # seed=40 -> 6, after `word_builder._build_onset`/`_build_coda`/
+    # `_choose_nucleus` were rewritten to draw from one flat weighted pool
+    # instead of a cascade of independent cluster-vs-single rolls,
+    # changing how many `rng` draws each syllable consumes.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 40, "llm": "fake",
+            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 6, "llm": "fake",
             "source_languages": [{"name": "Zulu", "weight": None}], "strictness": 1.0,
         },
     ).json()

@@ -1272,9 +1272,14 @@ def test_a_reformed_symbol_still_changes_a_word_whose_own_sound_never_moved():
     # generation itself -- and again, seed=0 -> 10, after the romanization
     # rng split (docs/ROADMAP.md section 7) shifted downstream draws --
     # same "seed-shift from new content" pattern documented elsewhere in
-    # this project's history.)
+    # this project's history. Re-found again, seed=10 -> 2, after
+    # `word_builder._build_onset`/`_build_coda`/`_choose_nucleus` were
+    # rewritten to draw from one flat weighted pool instead of a cascade
+    # of independent cluster-vs-single rolls, changing how many `rng`
+    # draws each syllable consumes -- `_base_language`'s own seed=16
+    # stays fixed, this is `evolve_language`'s own seed.)
     base = _base_language()
-    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=10)
+    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=2)
     touched = [
         (old, new)
         for old, new in zip(base.lexicon.entries, evolved.lexicon.entries)

@@ -535,71 +535,28 @@ change affinities, or worldbuilding-trait typicality the way a named
 `--source-language` profile can -- see `docs/LIMITATIONS.md`'s "Seed words"
 section.
 
-Independently of *which* clusters/diphthongs are legal at all,
-`--cluster-generation-share`/`--vowel-glide-generation-share` (roadmap
-section 2's "generation share" level) control how often a generated word
-actually *uses* one where it's legal to -- a cluster or diphthong can be
-perfectly legal and still show up far more or less often than a real
-source language would. Both are unset by default, reproducing today's
-existing, unexposed draw rates exactly. Verified at the same seed, only
-the dial differs:
+Roadmap section 2 used to expose a separate "generation share" dial
+(`--cluster-generation-share`/`--vowel-glide-generation-share`) for *how
+often* a generated word uses a legal cluster/diphthong rather than a
+single consonant/vowel, independently of *which* ones are legal at all.
+That dial was retired: a single consonant/vowel is now one more candidate
+in the *same* weighted pool as a cluster or diphthong (sizes 1 through 4
+for onset/coda, 1-2 for nucleus), scored by each candidate's own
+prevalence/frequency weight and drawn once -- not a fallback reached only
+when a separate cluster roll fails. There's nothing left to set directly
+for "how often," since it's no longer an independent axis; it falls
+straight out of `--cluster-inventory-strictness`/`--cluster-frequency-
+strictness` below (which candidates are even legal, and how their
+individual weights compare), the same machinery that already governs
+*which* cluster shows up.
 
-```bash
-conlang generate --prompt "a test language" --name eng-cluster-on --seed 1 \
-  --source-language English --strictness 0.0 --llm fake --cluster-generation-share 1.0
-conlang generate --prompt "a test language" --name eng-cluster-off --seed 1 \
-  --source-language English --strictness 0.0 --llm fake --cluster-generation-share 0.0
-```
-
-The generated lexicon's own onset/coda shapes shift accordingly (real
-pairs, `--cluster-generation-share 0.0` vs. `1.0`):
-
-```
-fire: /fí/ -> /ʔmí/
-sun:  /dʒú/ -> /tnú/
-hand: /dʒù/ -> /tnù/
-hot:  /mé/ -> /tjé/
-come: /lù/ -> /ʒlù/
-wind: /jò/ -> /frò/
-to:   /dì/ -> /blì/
-```
-
-Same idea on the nucleus side, where a diphthong (e.g. English's own `aɪ`,
-`aʊ`) competes with a plain vowel instead of a cluster competing with a
-single consonant:
-
-```bash
-conlang generate --prompt "a test language" --name eng-glide-on --seed 1 \
-  --source-language English --strictness 0.0 --llm fake --vowel-glide-generation-share 1.0
-conlang generate --prompt "a test language" --name eng-glide-off --seed 1 \
-  --source-language English --strictness 0.0 --llm fake --vowel-glide-generation-share 0.0
-```
-
-```
-fire: /rà/ -> /raù/
-four: /mèr/ -> /ŋaú/
-two:  /rò/ -> /peì/
-give: /və́ʃb/ -> /rɔì/
-ten:  /ˈnə́btmó/ -> /feì/
-who:  /tèwn/ -> /nɔí/
-```
-
-Both dials are a single shared value for onset and coda (or diphthong and
-plain vowel) alike -- there's no separate per-position tuning, since
-nothing calls for it.
-
-Roadmap section 2 also names two further levels, *Size* (which cluster
-sizes exist/are frequent) and *Identity* (which specific clusters) --
-mostly already covered by the generic `--strictness`/`--source-language`
-machinery (whether a cluster onset/coda exists at all, and a strictness-
-graded pull toward the matched source's own curated attested clusters),
-just not exposed as its own dial until now. `--cluster-inventory-
-strictness` splits that out, the same way `--phoneme-inventory-
-strictness` was already split out of the old monolithic `--strictness`:
-unset (default) falls back to `--strictness` exactly as before this flag
-existed; an explicit value decouples cluster-identity grading from every
-*other* thing `--strictness` controls. Verified at the same seed, with
-`--strictness 0.0` fixed so only cluster identity itself moves:
+`--cluster-inventory-strictness` splits cluster-identity grading out of
+the generic `--strictness`, the same way `--phoneme-inventory-strictness`
+was already split out of it: unset (default) falls back to `--strictness`
+exactly as before this flag existed; an explicit value decouples
+cluster-identity grading from every *other* thing `--strictness`
+controls. Verified at the same seed, with `--strictness 0.0` fixed so
+only cluster identity itself moves:
 
 ```bash
 conlang generate --prompt "a test language" --name eng-cis-on --seed 1 \
@@ -612,17 +569,41 @@ At `0.0` the onset set is the full sonority-legal space (over 140 pairs for
 English's own consonant inventory); at `1.0` it narrows hard to English's
 own 14 curated attested pairs (`pr`, `tr`, `kr`, `gl`, `gr`, `sp`, `st`,
 `sn`, `ʃr`, `fl`, `fr`, `fj`, `θr`, `mj`). The shift shows up throughout the
-generated lexicon (`--cluster-inventory-strictness 0.0` vs. `1.0`):
+generated lexicon (`--cluster-inventory-strictness 1.0` vs. `0.0`):
 
 ```
-go:    /ʃà/ -> /trip/
-also:  /ˈwə́jpzœý/ -> /frɪ/
-cruel: /zà/ -> /ˈtɐprir/
-arm:   /nò/ -> /ʃra/
-blue:  /ˈdøːˈmjeíʃjǽb/ -> /fjin/
-heat:  /ŋò/ -> /θræmˈlojɑm/
-egg:   /naín/ -> /mɑʔmjaˈnuʔ/
+go:    /trar/     -> /dʒnĩ́/
+also:  /nuʒ/      -> /pmózd/
+cruel: /maw/      -> /tʃnoə̀mˈʔʃɪ̀jtʃ/
+arm:   /riˈmbomb/ -> /bɔfmɤː̀m/
+blue:  /zu/       -> /vlìjˈdjɔ̀wʒ/
+heat:  /riˈlubŋib/ -> /fnəbnúddʒrú/
+egg:   /riˈzav/   -> /dnitʃzø̀ʔ/
 ```
+
+In both languages a single consonant and a multi-consonant cluster come
+from the *same* weighted draw -- there's no separate dial pushing mass
+toward one or the other, so how often each size actually wins is purely
+a function of how many legal candidates exist at that size and their own
+prevalence/frequency weight (see "What changed" above). Counting every
+onset in each generated 400-word lexicon by its own consonant count shows
+this directly:
+
+| onset size | 1.0 (14 curated pairs) | 0.0 (140+ sonority-legal pairs) |
+|---|---|---|
+| 1 (single consonant) | 259 (65%) | 110 (28%) |
+| 2 | 128 (32%) | 249 (62%) |
+| 3+ | 13 (3%) | 41 (10%) |
+
+Narrower (`1.0`) doesn't just mean "fewer cluster *shapes*" -- with only
+14 legal pairs to compete against several dozen single consonants, a
+single consonant actually wins the *majority* of the time. Wider (`0.0`)
+flips that: 140+ legal pairs' combined weight outweighs the single
+consonants even though each individual pair is lighter than any one
+single. This is the intended, no-separate-dial consequence of the
+unified draw, not a bug -- `--cluster-inventory-strictness` (narrowing
+the candidate *set*) is the actual lever for "I want fewer clusters
+overall," not a "how often" dial layered on top.
 
 Identity's other half, "once a cluster is legal, how often is *this
 specific* one actually used" (as opposed to a same-prevalence-product

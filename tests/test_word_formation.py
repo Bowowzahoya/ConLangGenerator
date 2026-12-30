@@ -65,8 +65,11 @@ def test_ablaut_derivation_builds_a_real_death_from_die_relationship():
     # `ablaut` stem map for this inventory -- confirmed directly, not assumed. Re-found,
     # seed=18 -> 14, after the romanization rng split (docs/ROADMAP.md section 7) shifted
     # downstream draws -- same "seed-shift from new content, not a functional regression"
-    # pattern documented elsewhere in this project's history.
-    spec = GenerationSpec(prompt="p", seed=14, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
+    # pattern documented elsewhere in this project's history. Re-found again, seed=14 -> 28,
+    # after `word_builder._build_onset`/`_build_coda`/`_choose_nucleus` were rewritten to draw
+    # from one flat weighted pool instead of a cascade of independent cluster-vs-single rolls,
+    # changing how many `rng` draws each syllable consumes.
+    spec = GenerationSpec(prompt="p", seed=28, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
     lang = generate_language("Test", spec, FakeLLMClient())
     die = lang.lexicon.by_gloss("die")
     death = lang.lexicon.by_gloss("death")

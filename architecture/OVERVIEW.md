@@ -303,7 +303,7 @@ Everything here is a pure function of a `random.Random` seeded from
   `nucleus_symbol_multipliers`/`coda_symbol_multipliers` -- resolved once
   per language in `phonology_gen.py`'s `_resolve_position_multipliers`
   from a matched profile's own `{onset,nucleus,coda}_frequency_tiers` --
-  let `weighted_choice()` (and `_cluster_weight()`) apply a *per-position*
+  let `weighted_choice()` (and `_realization_weight()`) apply a *per-position*
   strictness-graded multiplier on top: the same symbol can be common in
   one position and rare in another for a given language (real Dutch `/x/`
   is a rare onset -- chaos, chemie -- but one of the most productive codas
@@ -10874,3 +10874,76 @@ reading code or one-off ad hoc scripts.
   word `real_lexicon` profiles are thinner than wanted for this kind of mining long-term -- added as roadmap
   item 9 (data sourcing toward ~2000 words/profile, pronunciation only, no gloss needed), explicitly scoped as
   separate research/sourcing work, not a code change against data already in the repo.
+
+- **Roadmap section 2, "generation share" level, corrected: `cluster_generation_share`/`vowel_glide_
+  generation_share` retired, replaced by one unified per-position draw.** Asked to demo the generation-share
+  pass above at `1.0` on both dials against a real saved language (Moorian, regenerated with every other trait
+  held identical), the result skewed almost entirely to triple/quad onsets (`"spl"`, `"str"`) -- revealing that
+  the shipped mechanism didn't match the user's actual intent for this roadmap item, predating the pass itself:
+  *"in cluster generation, I treat single vowels/consonants also as a vowel glide/cluster -- you choose from
+  the distribution of 1-2-3+ sounds every time for onset, nucleus, coda."* Confirmed directly: a single
+  consonant/vowel should be one more candidate in the *same* weighted pool as a 2/3/4-cluster or diphthong,
+  drawn in one shot -- not the shipped cascade (roll for triple at its own rate, else roll for pair at its own
+  rate, else fall through to a single consonant as the only remaining option). Also confirmed the intended
+  "weight" is each specific realization's own literal probability (the user's own example: "0.1% chance of
+  /s/, 0.04% chance of /sk/"), and that onset and coda should draw independently, never sharing one dial.
+
+  **Nucleus side needed no new mechanism, only a deletion.** `_choose_nucleus`'s final `weighted_choice` call
+  already drew from the *whole* vowel pool (plain and diphthong together, each weighted by its own
+  `prevalence`) -- already exactly "a monophthong is the size-1 case of the same pool a diphthong is in." The
+  only thing breaking this was `vowel_glide_generation_share`'s own filtering block, added after the fact,
+  narrowing the pool to diphthongs-only or plain-only *before* that draw ever ran. Deleting the block (and the
+  parameter, and its threading) reverted this path to behavior that already matched the user's intent.
+
+  **Onset/coda side is a genuine rewrite.** `_build_onset`/`_build_coda` now build one flat candidate list --
+  every legal single consonant (as a 1-tuple) plus every legal pair/triple/quad for that position -- and draw
+  once with `rng.choices`, weighted by a generalized `_realization_weight` (renamed from `_cluster_weight`,
+  which only ever read a cluster's first two members regardless of actual length -- a quad's weight was really
+  just its first two members' product; now the full product of every member, which also makes a 1-tuple's
+  "product" degenerate to exactly what `weighted_choice` already computes for a single symbol, with no special-
+  casing needed). Investigated whether the old asymmetric filtering between the single-consonant branch and
+  the cluster branches (`excluded_onset_consonants`/`excluded_coda_consonants` checked only for singles) was a
+  bug to fix while unifying -- it wasn't: `phonology_gen.generate_phonology` already filters those sets out of
+  `allowed_onset_clusters`/`onset_triples`/`onset_quads` (and the coda mirrors) at construction time, so
+  `inventory.consonants` (where the new single candidates come from) was the only pool that genuinely needed
+  the check. The unified version applies one exclusion check to the whole merged list (`excluded_onset_
+  consonants` against *any* member, matching `SyllableStructure.is_valid_syllable`'s own semantics for that
+  field; `excluded_coda_consonants` against the *last* member only, matching its own different semantics
+  there) -- a no-op for already-filtered clusters, the one place it actually matters for singles, rather than
+  re-deriving the check per branch. Per-position independence falls out for free: onset and coda already had
+  their own separate candidate pools and multiplier tables; there's no shared scalar left to split once
+  `cluster_generation_share` itself is gone.
+
+  **One real, intended consequence, not a bug to design around:** with no artificial share pushing mass
+  toward clusters, the onset/coda cluster-vs-single balance now falls directly out of (a) each candidate's own
+  weight (a 2-symbol product is inherently smaller than either single symbol's own weight) and (b) how many
+  candidates exist at each size. Verified live on the same English-sourced seed-1 fixture `cluster_inventory_
+  strictness`'s own doc demo uses: at `cluster_inventory_strictness=1.0` (14 curated pairs), singles win the
+  *majority* of onsets in a 400-word lexicon (259/400, 65%); at `0.0` (140+ sonority-legal pairs), pairs flip
+  to the majority instead (249/400, 62%), since that many legal pairs' combined weight outweighs the singles
+  even though each individual pair is lighter. This is the emergent, no-separate-dial behavior the user asked
+  for -- `cluster_inventory_strictness`/`cluster_frequency_strictness` (both already shipped, untouched by
+  this pass) remain the actual levers for narrowing the candidate set or biasing a specific cluster's weight;
+  no new corrective parameter was added on top.
+
+  Both `TraitProfile` fields and their CLI flags (`--cluster-generation-share`/`--vowel-glide-generation-
+  share`) were removed outright, along with every parameter threaded for them (`word_builder.build_word`/
+  `build_syllable`/`_build_syllable_parts`/`_build_onset`/`_build_coda`/`_choose_nucleus`, `lexicon_gen.
+  build_pending_word`/`propose_word`, `generator.py`'s core-lexicon call site) and the now-dead `_cluster_
+  draw_rates` helper. `tests/test_cluster_generation_share.py` (tested the retired mechanism) deleted outright;
+  replaced by `tests/test_realization_draw.py` covering the new unified draw directly -- `_realization_weight`
+  arithmetic for sizes 1-4 against a hand-computed product (confirming a quad's weight now reflects all four
+  members, not just the first two); a single consonant and a pair both empirically reachable from one
+  `_build_onset` pool, at a rate matching their own computed weights; the same for `_build_coda`; onset and
+  coda drawing independently from their own multiplier tables (an onset-only symbol multiplier never leaks
+  into coda's own rate); the nucleus diphthong-vs-plain draw matching its own prevalence ratio with no extra
+  parameter; and a regression guard that both retired fields and `_cluster_draw_rates`/`_cluster_weight` are
+  genuinely gone, not just unused. Rewriting the `rng` draw sequence inside `_build_onset`/`_build_coda`/
+  `_choose_nucleus` shifted several unrelated, seed-pinned fixtures elsewhere in the suite (same "seed-shift
+  from new content, not a functional regression" pattern this project's history already documents repeatedly)
+  -- five tests across `test_translator.py`, `test_sound_change.py`, `test_webui.py`, `test_derivation.py`, and
+  `test_word_formation.py` needed a re-found seed (one, `test_derivation.py`'s own self-searching loop, was
+  also made more robust in the process: it used to assert on the *first* seed with enough derivations rather
+  than searching for one that also survives 600 years of evolution with every affix intact, which happened to
+  hold for the previous rng stream's own first match but isn't actually guaranteed). Full suite: 2619 passed,
+  17 skipped, 0 regressions.
