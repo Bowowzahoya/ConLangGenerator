@@ -80,15 +80,20 @@ def test_ablaut_derivation_builds_a_real_death_from_die_relationship():
 
 
 def test_agent_derivation_builds_teacher_from_teach():
-    # seed=9 -- re-found from seed=6 after roadmap section 5's follow-up
-    # survey pass ported four more border rules, growing the lottery's own
-    # candidate pool and shifting `generate_phonology`'s own `rng` draw --
-    # same "seed-shift from new content, not a functional regression"
+    # seed=8 -- re-found repeatedly as roadmap section 5's border-rule
+    # lottery grew/changed, each time shifting `generate_phonology`'s own
+    # `rng` draw: 9 -> 8 (voicing-assimilation follow-up's own pool
+    # growth), 8 -> 9 (second follow-up's own pool growth, Swedish/
+    # Norwegian/Yoruba), and now back to 9 -> 8 (that same follow-up's
+    # own fix to the lottery itself -- `_select_border_rules` now filters
+    # out a candidate rule whose own written symbols aren't in this run's
+    # resulting phoneme inventory, see architecture/OVERVIEW.md's entry).
+    # Same "seed-shift from new content, not a functional regression"
     # pattern documented elsewhere in this project's history. Shared with
     # test_webui.py::test_lexicon_entries_report_their_own_compound_or_
-    # derived_word_formation, which cross-references this exact seed/trait
-    # combo -- keep them in sync.
-    spec = GenerationSpec(prompt="p", seed=9, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
+    # derived_word_formation, which cross-references this exact
+    # seed/trait combo -- keep them in sync.
+    spec = GenerationSpec(prompt="p", seed=8, traits=TraitProfile(compound_likelihood=1.0), vocabulary_size=496)
     lang = generate_language("Test", spec, FakeLLMClient())
     teach = lang.lexicon.by_gloss("teach")
     teacher = lang.lexicon.by_gloss("teacher")

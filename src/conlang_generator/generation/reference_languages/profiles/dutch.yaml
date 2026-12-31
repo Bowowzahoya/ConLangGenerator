@@ -179,3 +179,22 @@ attested_coda_triples:
   - [n, t, s]
   - [l, s, t]
   - [m, p, t]
+
+border_rules:
+  # Real regressive obstruent-voicing assimilation, word-internal (not the
+  # already-modeled word-final coda_devoicing above) -- real "zakdoek"
+  # "handkerchief" realizes /k/ as [g] before voiced /d/, same pattern as
+  # "opdracht" (/p/ -> [b]). Scoped to just the voiced-plosive-triggered
+  # case (/b/, /d/ as the following onset) -- the acoustic literature
+  # (Jansen 2007; Slis 1983) describes this as more a low-level phonetic
+  # coarticulation than a categorical phonological rule (lower
+  # default_strictness below reflects that), and specifically flags a
+  # voiced *fricative* trigger (a following /v/, /z/, or /ɣ/) as more
+  # often showing the *opposite* direction (progressive, not regressive)
+  # -- so those pairs are deliberately left out rather than asserted with
+  # a mechanism the sources don't actually support. This inventory has no
+  # /g/, so /k/ has no voiced partner and is left out too.
+  - default_strictness: 0.6
+    voicing_pairs:
+      - [p, b]
+      - [t, d]

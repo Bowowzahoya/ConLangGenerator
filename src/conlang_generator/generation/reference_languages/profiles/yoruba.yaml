@@ -80,3 +80,27 @@ nucleus_frequency_tiers:
   common: [e, o, "ɛ", "ɔ"]
   uncommon: ["ã", "ĩ", "ũ"]
   rare: ["ɛ̃", "ɔ̃"]
+
+border_rules:
+  # Real Yoruba First Vowel Elision (Seidl): at a genuine vowel-hiatus
+  # boundary, the first vowel deletes and its own onset (if any) carries
+  # forward onto the second vowel -- real "de oko" -> "d'oko" ("to the
+  # farm"), "ra ẹja" -> "r'ẹja" ("buy the fish"), except when the second
+  # vowel is /i/, which blocks it. Real hiatus like this is primarily a
+  # phrase/compound-boundary phenomenon (these examples are two words,
+  # not one root), so this fires both inside a single generated word
+  # (word_phonology._resolve_vowel_hiatus) and at a compound boundary
+  # (translation.translator._elide_first_vowel_in_hiatus) -- the latter
+  # is this rule's own real linguistic locus, but in practice fires
+  # rarely even there, bounded by how often a compound's second element
+  # happens to be a vowel-initial word (see architecture/OVERVIEW.md's
+  # own entry for the verification trail). The fuller real picture is
+  # more nuanced than this one rule -- Orie & Pulleyblank describe real
+  # prosodic/monosyllable-vs-polysyllable conditioning on which strategy
+  # (elision vs. assimilation) applies, Awóbùlúyì describes two separate
+  # real assimilation rules for other cases, and there's real documented
+  # dialect variation (Olúmúyìwá on Èkìtì) -- this models just the one
+  # clean, well-cited generalization with concrete real examples, not
+  # the full contested picture.
+  - delete_first_vowel_in_hiatus: true
+    hiatus_elision_exception: i

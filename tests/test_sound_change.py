@@ -224,7 +224,14 @@ def test_evolving_with_no_new_contact_still_uses_the_base_languages_curated_spel
     # draws once more; re-found again (now evolve seed=2) after the word-formation pass's own
     # core-lexicon planning pre-pass -- every eligible gloss now rolls `compound_likelihood` during
     # generation itself, shifting the shared lexicon rng stream's own draw sequence once more, the
-    # same "seed-shift from new content" pattern documented throughout this history.)
+    # same "seed-shift from new content" pattern documented throughout this history. Re-found
+    # again (now evolve seed=0) after roadmap section 5's voicing-assimilation follow-up gave
+    # Dutch itself a curated border rule -- this fixture sources directly from Dutch, so
+    # `generate_phonology`'s own lottery draw for this base language changed too, not just the
+    # pool's overall size. Re-found again (now evolve seed=2) after that same section's second
+    # follow-up pass ported two more border rules (Swedish/Norwegian retroflexion-with-merger and
+    # Yoruba vowel hiatus), growing the pool again (13 -> 16) and shifting the same lottery draw
+    # once more.)
     base = generate_language(
         "Dutch",
         GenerationSpec(
@@ -1281,10 +1288,18 @@ def test_a_reformed_symbol_still_changes_a_word_whose_own_sound_never_moved():
     # per-language `rng` draw to `generate_phonology` itself. Re-found
     # again, seed=10 -> 21, after roadmap section 5's follow-up survey
     # pass ported four more border rules, growing the lottery's own
-    # candidate pool -- in all cases `_base_language`'s own seed=16 stays
-    # fixed, this is `evolve_language`'s own seed.)
+    # candidate pool. Re-found again (back to seed=10) after that same
+    # section's second follow-up pass, which both ported two more border
+    # rules (Swedish/Norwegian retroflexion-with-merger, Yoruba vowel
+    # hiatus) and fixed a real bug in the lottery itself (`_select_
+    # border_rules` now filters a candidate rule out if its own written
+    # symbols aren't in this run's own resulting phoneme inventory -- see
+    # architecture/OVERVIEW.md's entry) -- either change alone would
+    # shift this seed's own downstream draws. In all cases
+    # `_base_language`'s own seed=16 stays fixed, this is `evolve_
+    # language`'s own seed.)
     base = _base_language()
-    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=21)
+    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=10)
     touched = [
         (old, new)
         for old, new in zip(base.lexicon.entries, evolved.lexicon.entries)

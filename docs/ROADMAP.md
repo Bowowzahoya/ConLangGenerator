@@ -554,6 +554,56 @@ few (Mongolian, Khmer, Nama, Quechua) are real but too contested or
 dialect-specific in the literature to cite as settled yet. `docs/
 LIMITATIONS.md` lists the current pool's exact membership.
 
+**Broadened a second time:** `BorderRule` gained a third shape,
+`voicing_pairs` (a natural-class trigger rather than a literal one --
+see `core/phonology.py`'s own docstring and `architecture/OVERVIEW.md`'s
+entry for why literal enumeration would have blown up combinatorially),
+porting real regressive obstruent-voicing assimilation for Polish,
+Russian, Serbo-Croatian, and Dutch -- bringing the pool to 13. Dutch's
+own entry is deliberately narrower than the other three (just the
+voiced-plosive-triggered pairs, `default_strictness: 0.6`) -- the
+literature describes it as more a low-level phonetic process than a
+categorical rule, and specifically flags a voiced-fricative trigger as
+often showing the *opposite* (progressive) direction, so that case is
+left unmodeled rather than asserted. Russian and Serbo-Croatian both
+leave /v/ out of their own pairs for the same reason, independently
+documented: real /v/ in both languages patterns with sonorants for this
+specific rule (it's a target but not a trigger), unlike Polish's /v/,
+which participates normally.
+
+**Broadened a third time:** two more of the survey's "needs a genuinely
+new rule shape" candidates landed -- Swedish/Norwegian /r/+dental
+retroflexion-with-merger (`PairSubstitution` gained `delete_onset`, so a
+matched pair can drop the next syllable's own onset entirely rather than
+only ever rewriting it) and Yoruba First Vowel Elision (`BorderRule`
+gained a fourth shape, `delete_first_vowel_in_hiatus`/`hiatus_elision_
+exception`, resolved by a new `word_phonology._resolve_vowel_hiatus`
+pass) -- bringing the pool to 16. The third candidate, Tamil gemination,
+was researched and dropped: the originally-envisioned phenomenon (coda
+/l/ deletion triggering gemination) isn't supported by any source found;
+the real, well-documented Tamil gemination fact turned out to be a
+different one (compound-noun stop doubling), and the literature itself
+describes *that* rule as partly syntax-conditioned, not a clean
+phonological one -- the same "too contested to flatten into one random
+pick" bar that already excludes Mongolian/Khmer/Nama/Quechua's own
+candidates. See `architecture/OVERVIEW.md`'s own entry for the research
+trail.
+
+Yoruba's own rule also needed a second wiring point beyond the usual
+one: real Yoruba vowel hiatus is primarily a phrase/compound-boundary
+phenomenon (Seidl's own examples, "de oko" -> "d'oko", are two words, not
+one root), and this project's own single-root `word_builder.build_word`
+never produces a bare, onset-less medial syllable to trigger it on in
+the first place (`_build_onset` always draws some consonant whenever
+`max_onset` is nonzero, for *every* language, not just Yoruba). Wired
+into `translation.translator._compound_entry` as a second, narrower
+check instead of expanding scope into `_build_onset` itself (a separate,
+much bigger decision about every language's own onset-presence odds,
+not something to fold into one language's border-rule port) -- see
+`architecture/OVERVIEW.md`'s own entry for the verification trail on how
+often this actually fires given the compound-pair glosses this project
+currently draws from.
+
 ## 6. User-supplied words as a source language (phonology slice done; remainder moved out)
 
 **Phonology slice -- done, by enriching an already-existing mechanism

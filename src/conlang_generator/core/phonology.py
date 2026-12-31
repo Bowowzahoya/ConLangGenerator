@@ -405,6 +405,13 @@ class PairSubstitution(BaseModel, frozen=True):
     onset: str
     new_coda: str = ""
     new_onset: str = ""
+    delete_onset: bool = False
+    """When true, the next syllable's own onset-initial consonant is
+    dropped entirely (not rewritten) once this pair matches -- real
+    Swedish/Norwegian /r/+dental retroflexion-with-merger, where the
+    dental doesn't survive alongside the merged retroflex coda (real
+    "kort" [kɔʈ], one consonant, not two). ``new_onset`` is meaningless
+    when this is set."""
 
 
 class BorderRule(BaseModel, frozen=True):
@@ -415,22 +422,57 @@ class BorderRule(BaseModel, frozen=True):
     that reads these and ``generation/reference_languages/__init__.py``'s
     ``border_rules`` field for where a curated profile declares its own.
 
-    Exactly one of the two shapes below is populated per rule (the same
+    Exactly one of the four shapes below is populated per rule (the same
     "one flat model, only some fields meaningful together" convention this
     project already uses throughout, e.g. ``allowed_coda_consonants``/
     ``max_coda`` above):
 
-    - **Substitution** (real Korean assimilation): ``substitutions``, a
-      small set of concrete trigger pairs -> replacements, checked at
-      every adjacent syllable boundary.
+    - **Substitution** (real Korean assimilation; also Swedish/Norwegian
+      /r/+dental retroflexion-with-merger via ``PairSubstitution.
+      delete_onset``): ``substitutions``, a small set of concrete trigger
+      pairs -> replacements, checked at every adjacent syllable boundary.
     - **Nucleus deletion** (real Hindi/Bengali inherent-vowel deletion):
       ``delete_nucleus`` (the vowel that may delete) plus ``delete_if_
       previous_closed``/``delete_if_word_final`` (the conditions under
-      which it actually does)."""
+      which it actually does).
+    - **Voicing assimilation** (real Polish/Russian/Serbo-Croatian/Dutch
+      regressive obstruent-voicing assimilation): ``voicing_pairs``, a
+      natural-class trigger rather than a literal one -- see its own
+      docstring.
+    - **Vowel-hiatus elision** (real Yoruba First Vowel Elision):
+      ``delete_first_vowel_in_hiatus`` plus ``hiatus_elision_exception`` --
+      see their own docstrings."""
     substitutions: tuple[PairSubstitution, ...] = ()
     delete_nucleus: str = ""
     delete_if_previous_closed: bool = False
     delete_if_word_final: bool = False
+    voicing_pairs: tuple[tuple[str, str], ...] = ()
+    """(voiceless, voiced) symbol pairs for a natural-class regressive
+    obstruent-voicing-assimilation rule (real Polish/Russian/Serbo-
+    Croatian/Dutch): at a cross-syllable boundary, if the coda's own
+    symbol is one member of a pair here and the next onset's own symbol
+    is a member of any pair here (same list) with the *other* voicing,
+    the coda flips to its own paired counterpart -- e.g. real Polish
+    "prośba" /ɕ/ -> [ʑ] before voiced /b/, "wódka" /d/ -> [t] before
+    voiceless /k/. Deliberately a natural-class trigger (any onset of a
+    given voicing), not ``PairSubstitution``'s one-literal-onset shape --
+    the real phenomenon fires on any obstruent of a given voicing, not
+    one specific symbol, and enumerating every pair against every
+    possible triggering onset would blow up combinatorially. Always
+    regressive (only the coda changes, never the onset) -- this project
+    doesn't model a progressive-assimilation case."""
+    delete_first_vowel_in_hiatus: bool = False
+    """Real Yoruba First Vowel Elision (Seidl): at a genuine vowel-hiatus
+    boundary (this syllable's own coda is empty AND the next syllable's
+    own onset is empty -- true V#V contact, not a consonant-mediated
+    boundary), this syllable's own nucleus deletes and its own onset (if
+    any) carries forward onto the next syllable's nucleus -- real "de
+    oko" -> "d'oko" ("to the farm"), "ra ẹja" -> "r'ẹja" ("buy the
+    fish"). ``hiatus_elision_exception`` is the one vowel that blocks it
+    when it's the *next* syllable's own nucleus."""
+    hiatus_elision_exception: str = ""
+    """The next-syllable nucleus value that blocks ``delete_first_vowel_
+    in_hiatus`` -- real Yoruba /i/ (Seidl's own documented exception)."""
     default_strictness: float = 1.0
     """How reliably this specific real phenomenon actually fires on a word
     that meets its trigger -- a property of the rule itself (real Hindi
@@ -442,6 +484,27 @@ class BorderRule(BaseModel, frozen=True):
     instead. ``TraitProfile.syllable_border_strictness`` -- a generation-
     level override, left unset by default -- reads this per rule rather
     than assuming one flat rate for every rule (see its own docstring)."""
+
+    def output_symbols(self) -> frozenset[str]:
+        """Every symbol this rule could *write* into a syllable, as opposed to just match --
+        used by ``generation.phonology_gen._select_border_rules`` to keep the cross-profile
+        lottery (any curated profile's own rule is a candidate for any generated language, not
+        just its own matched source) from landing a rule whose own replacement symbol isn't
+        actually among *this* generation's own resulting phoneme inventory (a real caught bug:
+        e.g. a non-Swedish/Norwegian-sourced language randomly drawing the retroflex-merger rule
+        and writing a bare "ʈ" nowhere else in its own consonant set). Deletion-type and hiatus-
+        type rules never write a new symbol (they only delete or carry an *existing* one forward),
+        so they return an empty set -- always safe regardless of inventory."""
+        symbols: set[str] = set()
+        for sub in self.substitutions:
+            if sub.new_coda:
+                symbols.add(sub.new_coda)
+            if sub.new_onset and not sub.delete_onset:
+                symbols.add(sub.new_onset)
+        for voiceless, voiced in self.voicing_pairs:
+            symbols.add(voiceless)
+            symbols.add(voiced)
+        return frozenset(symbols)
 
 
 class SyllableStructure(BaseModel, frozen=True):

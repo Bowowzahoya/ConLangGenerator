@@ -35,15 +35,40 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
   entries from Hindi (schwa deletion), Bengali (word-final only), Korean
   (nasalization, lateralization, tensification), Japanese (moraic-nasal
   place assimilation), Finnish (/n/+/k/ -> [ŋk]), Spanish (coda-nasal
-  place assimilation), and Nahuatl (nasal labialization before a labial
-  onset)** -- any generated language can land any pool rule regardless of
-  its own source(s) (not just these seven), but the pool itself is still
-  only as wide as what's been curated so far. A broader survey across all
-  53 curated reference languages (see `architecture/OVERVIEW.md`'s own
-  entry on this) found several more real candidates that don't fit
-  either existing `BorderRule` shape yet (gemination, vowel-hiatus
-  resolution, coda+onset merger/resyllabification) or are too contested
-  in the literature to cite as settled -- not ported this pass.
+  place assimilation), Nahuatl (nasal labialization before a labial
+  onset), Polish/Russian/Serbo-Croatian (regressive obstruent-voicing
+  assimilation), Dutch (the same, scoped to just its voiced-plosive-
+  triggered pairs), Swedish/Norwegian (/r/+dental retroflexion-with-
+  merger), and Yoruba (First Vowel Elision in vowel hiatus)** -- any
+  generated language can land any pool rule regardless of its own
+  source(s) (not just these fourteen), but the pool itself is still only
+  as wide as what's been curated so far. The voicing-assimilation rules
+  only ever fire at a genuine cross-syllable boundary (coda-final symbol
+  -> next onset-initial symbol), never within a single syllable's own
+  multi-consonant coda or onset cluster -- a real scope limit inherited
+  from the engine's existing substitution mechanism (the same one
+  Korean's own rules already have), not specific to voicing. Yoruba's
+  own rule additionally fires at a compound word-boundary (wired into
+  `translation.translator._compound_entry` specifically, since that's
+  real Yoruba hiatus's own actual linguistic locus), not just inside one
+  root the way every other rule here does -- but even there it's rare
+  enough to be theoretical in practice: a traced sweep of ~400 seeds
+  found 43 real compound events where this rule was active, and *none*
+  had a vowel-initial second component, so the trigger never actually
+  fired in that sample. This project's own compound-pair glosses need
+  the *second* component's own coined/borrowed form to happen to be
+  vowel-initial, and `word_builder._build_onset` never produces a vowel-
+  initial word via ordinary algorithmic generation for *any* language;
+  the one path that can (real whole-word borrowing) only gets reached
+  for a gloss not already in the lexicon, which rarely applies to the
+  common nouns these compounds draw on -- see `architecture/OVERVIEW.
+  md`'s own entry for the full verification trail. A broader survey across all 53
+  curated reference languages (see `architecture/OVERVIEW.md`'s own
+  entries on this) found a few more real candidates too contested in the
+  literature to cite as settled (Tamil's own best-documented gemination
+  fact turned out to be partly syntax-conditioned, not a clean
+  phonological rule; Mongolian/Khmer/Nama/Quechua likewise) -- not
+  ported.
 - **Serbo-Croatian pitch accent is the least reliable data in the project**
   (233 words from hand recall). Expect real per-word errors.
 - **The diacritic romanization style spells `ts`/`tɕ` (and voiced `dz`/

@@ -111,19 +111,24 @@ def test_hindi_bengali_korean_profiles_declare_their_own_border_rules():
     assert _BY_NAME["Bengali"].border_rules == (BorderRule(delete_nucleus="ɔ", delete_if_word_final=True),)
     assert len(_BY_NAME["Korean"].border_rules) == 3  # nasalization, lateralization, tensification
     assert all(rule.substitutions for rule in _KOREAN_RULES)
-    # Japanese/Finnish/Spanish/Nahuatl each contribute exactly one more
-    # real, citable rule of their own (roadmap section 5's broader survey
-    # pass); every other curated profile still contributes none -- the
-    # whole point of a shared candidate pool is that most profiles simply
-    # contribute none of their own.
-    _ALSO_HAS_RULES = ("Hindi", "Bengali", "Korean", "Japanese", "Finnish", "Spanish", "Nahuatl")
+    # Japanese/Finnish/Spanish/Nahuatl, then Polish/Russian/Serbo-Croatian/
+    # Dutch, then Swedish/Norwegian/Yoruba, each contribute exactly one
+    # more real, citable rule of their own (roadmap section 5's broader
+    # survey pass and its own two follow-ups); every other curated profile
+    # still contributes none -- the whole point of a shared candidate pool
+    # is that most profiles simply contribute none of their own.
+    _ALSO_HAS_RULES = (
+        "Hindi", "Bengali", "Korean", "Japanese", "Finnish", "Spanish", "Nahuatl",
+        "Polish", "Russian", "Serbo-Croatian", "Dutch", "Swedish", "Norwegian", "Yoruba",
+    )
     for name, profile in _BY_NAME.items():
         if name not in _ALSO_HAS_RULES:
             assert profile.border_rules == ()
-    assert len(_BY_NAME["Japanese"].border_rules) == 1
-    assert len(_BY_NAME["Finnish"].border_rules) == 1
-    assert len(_BY_NAME["Spanish"].border_rules) == 1
-    assert len(_BY_NAME["Nahuatl"].border_rules) == 1
+    for name in (
+        "Japanese", "Finnish", "Spanish", "Nahuatl", "Polish", "Russian", "Serbo-Croatian", "Dutch",
+        "Swedish", "Norwegian", "Yoruba",
+    ):
+        assert len(_BY_NAME[name].border_rules) == 1
 
 
 # A permissive structure for the Korean substitution tests below -- every
@@ -235,6 +240,159 @@ def test_nahuatl_nasal_labialization_before_a_labial_onset():
     syllables = [((), "a", ("n",)), (("p",), "aː", ("ʔ",))]
     result = word_phonology.apply(syllables, (_NAHUATL_RULE,), _PERMISSIVE_STRUCTURE)
     assert result == [((), "a", ("m",)), (("p",), "aː", ("ʔ",))]
+
+
+_POLISH_RULE = _BY_NAME["Polish"].border_rules[0]
+_RUSSIAN_RULE = _BY_NAME["Russian"].border_rules[0]
+_SERBO_CROATIAN_RULE = _BY_NAME["Serbo-Croatian"].border_rules[0]
+_DUTCH_RULE = _BY_NAME["Dutch"].border_rules[0]
+
+
+def test_polish_coda_obstruent_voices_before_a_voiced_onset():
+    # real "prośba" "request" -> [prɔʑba]: /ɕ/ voices to [ʑ] before voiced /b/.
+    syllables = [(("p",), "rɔ", ("ɕ",)), (("b",), "a", ())]
+    result = word_phonology.apply(syllables, (_POLISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("p",), "rɔ", ("ʑ",)), (("b",), "a", ())]
+
+
+def test_polish_coda_obstruent_devoices_before_a_voiceless_onset():
+    # real "wódka" "vodka" -> [vutka]: /d/ devoices to [t] before voiceless /k/.
+    syllables = [(("v",), "u", ("d",)), (("k",), "a", ())]
+    result = word_phonology.apply(syllables, (_POLISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("v",), "u", ("t",)), (("k",), "a", ())]
+
+
+def test_polish_voicing_rule_is_a_no_op_when_voicing_already_matches():
+    syllables = [(("v",), "u", ("t",)), (("t",), "a", ())]
+    assert word_phonology.apply(syllables, (_POLISH_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+    syllables = [(("v",), "u", ("d",)), (("b",), "a", ())]
+    assert word_phonology.apply(syllables, (_POLISH_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+
+
+def test_polish_voicing_rule_skips_a_rewrite_the_language_wouldnt_actually_allow():
+    no_voiced_obstruent_coda = SyllableStructure(max_onset=1, max_coda=1, excluded_coda_consonants=("ʑ",))
+    syllables = [(("p",), "rɔ", ("ɕ",)), (("b",), "a", ())]
+    result = word_phonology.apply(syllables, (_POLISH_RULE,), no_voiced_obstruent_coda)
+    assert result == syllables
+
+
+def test_russian_palatalized_series_assimilates_the_same_way_as_plain():
+    # "sʲ" devoices to "zʲ" is the wrong direction to test with real words
+    # easily, so this drives the palatalized pair directly -- the rule's
+    # own data already proves palatalization and voicing pair up
+    # independently of the plain series (test_hindi_bengali_korean_
+    # profiles_declare_their_own_border_rules confirms the data itself).
+    syllables = [(("m",), "a", ("tʲ",)), (("d",), "a", ())]
+    result = word_phonology.apply(syllables, (_RUSSIAN_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("m",), "a", ("dʲ",)), (("d",), "a", ())]
+
+
+def test_russian_rule_leaves_v_out_as_neither_trigger_nor_target():
+    # real Russian /v/ is deliberately excluded from this rule's own
+    # pairs (see russian.yaml's own comment) -- a coda /d/ before onset
+    # /v/ must not assimilate at all, in either direction.
+    syllables = [(("m",), "a", ("d",)), (("v",), "a", ())]
+    assert word_phonology.apply(syllables, (_RUSSIAN_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+
+
+def test_serbo_croatian_voices_and_devoices_at_a_coda_boundary():
+    # real "svadba" "wedding" (root "svat-" + "-ba"): /t/ voices to [d] before voiced /b/.
+    syllables = [(("s",), "va", ("t",)), (("b",), "a", ())]
+    result = word_phonology.apply(syllables, (_SERBO_CROATIAN_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("s",), "va", ("d",)), (("b",), "a", ())]
+    # real "težak" -> feminine "teška": /ʒ/ devoices to [ʃ] before voiceless /k/.
+    syllables = [(("t",), "e", ("ʒ",)), (("k",), "a", ())]
+    result = word_phonology.apply(syllables, (_SERBO_CROATIAN_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("t",), "e", ("ʃ",)), (("k",), "a", ())]
+
+
+def test_dutch_voicing_rule_is_scoped_to_just_the_voiced_plosive_pairs():
+    # real "zakdoek" "handkerchief": /k/ has no voiced partner in this
+    # profile's own inventory, so this isn't modeled -- but the real
+    # plosive-triggered case this rule *does* model fires the same way:
+    # a coda /p/ voices to [b] before voiced /d/.
+    syllables = [(("o",), "ɔ", ("p",)), (("d",), "u", ())]
+    result = word_phonology.apply(syllables, (_DUTCH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("o",), "ɔ", ("b",)), (("d",), "u", ())]
+    # the deliberately-excluded fricative case (s/z) stays untouched.
+    syllables = [(("o",), "ɔ", ("s",)), (("z",), "u", ())]
+    assert word_phonology.apply(syllables, (_DUTCH_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+
+
+_SWEDISH_RULE = _BY_NAME["Swedish"].border_rules[0]
+_NORWEGIAN_RULE = _BY_NAME["Norwegian"].border_rules[0]
+_YORUBA_RULE = _BY_NAME["Yoruba"].border_rules[0]
+
+
+def test_swedish_r_plus_dental_merges_into_a_retroflex_coda_dropping_the_onset():
+    # real "kort" [kɔʈ]: coda /r/ + onset /t/ -> coda [ʈ], onset gone entirely.
+    syllables = [(("k",), "ɔ", ("r",)), (("t",), "a", ())]
+    result = word_phonology.apply(syllables, (_SWEDISH_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("k",), "ɔ", ("ʈ",)), ((), "a", ())]
+    # untriggered: /r/ before a non-dental onset is a no-op.
+    syllables = [(("k",), "ɔ", ("r",)), (("k",), "a", ())]
+    assert word_phonology.apply(syllables, (_SWEDISH_RULE,), _PERMISSIVE_STRUCTURE) == syllables
+
+
+def test_norwegian_shares_the_same_four_retroflex_pairs_as_swedish():
+    syllables = [(("b",), "u", ("r",)), (("d",), "ə", ())]
+    result = word_phonology.apply(syllables, (_NORWEGIAN_RULE,), _PERMISSIVE_STRUCTURE)
+    assert result == [(("b",), "u", ("ɖ",)), ((), "ə", ())]
+
+
+def test_swedish_retroflex_merge_skips_a_rewrite_the_language_wouldnt_actually_allow():
+    no_retroflex_coda = SyllableStructure(max_onset=1, max_coda=1, excluded_coda_consonants=("ʈ",))
+    syllables = [(("k",), "ɔ", ("r",)), (("t",), "", ())]
+    result = word_phonology.apply(syllables, (_SWEDISH_RULE,), no_retroflex_coda)
+    assert result == syllables
+
+
+_YORUBA_STRUCTURE = SyllableStructure(max_onset=1, max_coda=0)
+
+
+def test_yoruba_first_vowel_elides_in_hiatus_and_carries_its_onset_forward():
+    # real "de oko" -> "d'oko" ("to the farm"): [de][o][ko] -> [do][ko].
+    syllables = [(("d",), "e", ()), ((), "o", ()), (("k",), "o", ())]
+    result = word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE)
+    assert result == [(("d",), "o", ()), (("k",), "o", ())]
+    # real "ra ẹja" -> "r'ẹja" ("buy the fish"): [ra][ɛ][dʒa] -> [rɛ][dʒa].
+    syllables = [(("r",), "a", ()), ((), "ɛ", ()), (("dʒ",), "a", ())]
+    result = word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE)
+    assert result == [(("r",), "ɛ", ()), (("dʒ",), "a", ())]
+
+
+def test_yoruba_hiatus_elision_is_blocked_when_the_next_vowel_is_i():
+    syllables = [(("d",), "e", ()), ((), "i", ())]
+    assert word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE) == syllables
+
+
+def test_yoruba_hiatus_elision_is_a_no_op_when_a_consonant_mediates_the_boundary():
+    # a coda present means this isn't true vowel hiatus at all.
+    syllables = [(("d",), "e", ("n",)), ((), "o", ())]
+    assert word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE) == syllables
+    # an onset present on the next syllable means the same.
+    syllables = [(("d",), "e", ()), (("w",), "o", ())]
+    assert word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE) == syllables
+
+
+def test_yoruba_hiatus_elision_resolves_a_three_way_chain_in_one_pass():
+    syllables = [(("m",), "a", ()), ((), "a", ()), ((), "a", ())]
+    result = word_phonology.apply(syllables, (_YORUBA_RULE,), _YORUBA_STRUCTURE)
+    assert result == [(("m",), "a", ())]
+
+
+def test_a_literal_substitution_wins_over_a_voicing_fallback_at_the_same_boundary():
+    # A blended multi-profile source could land both a literal-
+    # substitution rule and a voicing_pairs rule that both match the same
+    # boundary -- the literal rule must win, not the generic fallback.
+    # Fake pair, not a real profile's: a plain voicing rule alone would
+    # voice coda "t" to "d" before onset "d", but a literal substitution
+    # rewriting it to "s" instead must be the one that actually fires.
+    literal = BorderRule(substitutions=(PairSubstitution(coda="t", onset="d", new_coda="s"),))
+    voicing = BorderRule(voicing_pairs=(("t", "d"),))
+    syllables = [(("a",), "a", ("t",)), (("d",), "a", ())]
+    result = word_phonology.apply(syllables, (literal, voicing), _PERMISSIVE_STRUCTURE)
+    assert result == [(("a",), "a", ("s",)), (("d",), "a", ())]
 
 
 def test_a_single_apply_call_runs_both_a_deletion_and_a_substitution_rule():

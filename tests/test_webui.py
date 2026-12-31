@@ -49,13 +49,13 @@ def test_generate_returns_a_language_summary_with_words_grammar_and_cost(client)
 def test_lexicon_entries_report_their_own_compound_or_derived_word_formation(client):
     # Seed/trait combo already confirmed (test_word_formation.py) to build "teacher" via a real
     # agent-derivation rule for this exact seed -- a real structured cross-reference, not a guess.
-    # seed=9 -- re-found from seed=6 after roadmap section 5's follow-up survey pass ported four
-    # more border rules, growing the lottery pool; kept in sync with test_word_formation.py's own
-    # re-find.
+    # seed=8 -- re-found repeatedly, each time the border-rule lottery's own `rng` draw shifted:
+    # 9 -> 8, 8 -> 9, and now back to 9 -> 8 again (see test_word_formation.py's own re-find for
+    # the full history); kept in sync with that file's own re-find.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "a plain language", "name": "Webformation", "seed": 9, "llm": "fake",
+            "prompt": "a plain language", "name": "Webformation", "seed": 8, "llm": "fake",
             "vocabulary_size": 496, "trait_overrides": {"compound_likelihood": 1.0},
         },
     ).json()
@@ -392,12 +392,19 @@ def test_translate_accepts_a_translate_model_field(client):
 
 
 def test_generate_reports_no_tone_data_for_a_non_tonal_language(client):
-    # seed=16 -- re-found from seed=0 after roadmap section 5's follow-up
-    # survey pass ported four more border rules (Japanese/Finnish/Spanish/
-    # Nahuatl), growing the lottery's own candidate pool and shifting its
-    # `rng` draw's own odds -- same "seed-shift from new content" pattern
-    # documented elsewhere in this project's history.
-    body = client.post("/api/generate", json={"prompt": "p", "name": "Silent Lang", "seed": 16, "llm": "fake"}).json()
+    # seed=19 -- re-found from seed=10 -> 25 -> 19. The first re-find (10
+    # -> 25) was roadmap section 5's second follow-up pass porting two
+    # more border rules (Swedish/Norwegian retroflexion-with-merger and
+    # Yoruba vowel hiatus), growing the lottery's own candidate pool (13
+    # -> 16); the second (25 -> 19) was that same pass's own follow-up
+    # fix -- the lottery's `_select_border_rules` now filters out any
+    # candidate rule whose own written symbols aren't in this run's own
+    # resulting phoneme inventory (a real caught bug, see architecture/
+    # OVERVIEW.md's entry), which changes how many `rng.random()` draws
+    # the lottery consumes for a given seed. Same "seed-shift from new
+    # content" pattern documented elsewhere in this project's history,
+    # now the third re-find for this exact fixture.
+    body = client.post("/api/generate", json={"prompt": "p", "name": "Silent Lang", "seed": 19, "llm": "fake"}).json()
     assert not body["grammar"]["tonal"]
     assert body["tone_system"] == {"levels": [], "sandhi": [], "lexical_sandhi": []}
 
@@ -474,10 +481,13 @@ def test_lexicon_entries_report_their_own_real_spoken_sandhi_form(client):
     # changing how many `rng` draws each syllable consumes. Re-found again,
     # seed=6 -> 20, after roadmap section 5's follow-up survey pass ported
     # four more border rules, growing the lottery's own candidate pool.
+    # Re-found again, seed=20 -> 31, after that survey's own voicing-
+    # assimilation follow-up ported four more (Polish/Russian/Serbo-
+    # Croatian/Dutch), growing the pool again.
     body = client.post(
         "/api/generate",
         json={
-            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 20, "llm": "fake",
+            "prompt": "Zulu", "name": "Zulu Sandhi Web", "seed": 31, "llm": "fake",
             "source_languages": [{"name": "Zulu", "weight": None}], "strictness": 1.0,
         },
     ).json()

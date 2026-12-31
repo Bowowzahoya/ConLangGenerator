@@ -240,3 +240,30 @@ attested_coda_triples:
 attested_onset_quads:
   # real 4-consonant clusters found by `conlang audit-lexicons`
   - [f, s, t, "rʲ"]
+
+border_rules:
+  # Real regressive obstruent-voicing assimilation, word-internal (not the
+  # already-modeled word-final coda_devoicing above, which is a separate,
+  # absolute fact): a coda obstruent takes on the following onset's own
+  # voicing, either direction -- real "вокзал" (vokzal, "station")
+  # realizes /k/ as [g] before voiced /z/. The palatalized series (already
+  # curated above as its own real phonemes) pairs the same way --
+  # palatalization and voicing are orthogonal facts. /x/ and /xʲ/ have no
+  # voiced counterpart in this inventory, so both are left out. /v/ (and
+  # its palatalized /vʲ/) is deliberately left out of this pairing too --
+  # real Russian /v/ is independently documented as patterning with
+  # sonorants for *this* rule specifically: it undergoes assimilation
+  # itself but doesn't trigger it in a preceding obstruent (the
+  # "underlying /w/" analysis is the most-cited account, though the
+  # literature doesn't fully agree on why) -- abstaining here rather than
+  # asserting a mechanism this project can't honestly adjudicate.
+  - voicing_pairs:
+      - [p, b]
+      - [t, d]
+      - [k, g]
+      - [s, z]
+      - ["ʃ", "ʒ"]
+      - ["pʲ", "bʲ"]
+      - ["tʲ", "dʲ"]
+      - ["kʲ", "gʲ"]
+      - ["sʲ", "zʲ"]

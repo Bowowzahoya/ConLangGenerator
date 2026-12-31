@@ -612,13 +612,21 @@ def _may_spell(language: Language, entry: LexicalEntry, token_letters: str, mode
     """Whether ``entry`` could be the stem of a token, by ``mode`` (see ``_decode_mode``)."""
     if language.grammar.boundary_rule == "elision" and len(_letters(entry.romanization)) <= 3:
         return True  # a vowel-final stem can lose its vowel before a vowel-initial suffix
+    variants = _stem_variants(language, entry)
+    # Short stems are always tried, in every mode -- not just "all-*"'s own infix-splitting case.
+    # A short stem can lose enough of itself to a heavy paradigm override (a multi-element suffix,
+    # a stem change) or a border-rule boundary effect that none of its own letters survive
+    # recognizably in the inflected form, which would make the "contains"/"start" heuristics below
+    # wrongly reject the true candidate (a real caught bug: a 4-letter noun stem placed in a
+    # paradigm class with its own overridden plural suffix decoded to a form sharing no letters
+    # with the stem at all).
+    if any(len(_letters(v)) <= 4 for v in variants):
+        return True
     if mode.startswith("all"):
         # An infix can split the stem, but not its far end: after the first consonant the stem's end stays
-        # whole, before the last vowel its start does. Short stems are always tried.
-        for variant in _stem_variants(language, entry):
+        # whole, before the last vowel its start does.
+        for variant in variants:
             letters = _letters(variant)
-            if len(letters) <= 4:
-                return True
             head, tail = letters[:3] in token_letters, letters[-3:] in token_letters
             if (head or tail) if mode == "all-both" else tail if mode == "all-after" else head:
                 return True
@@ -1259,6 +1267,62 @@ def _derived_entry(language: Language, base: LexicalEntry, rule, token: str) -> 
     )
 
 
+def _elide_first_vowel_in_hiatus(
+    language: Language, rng: random.Random, first_tokens: list[tuple[str, str]], second_ipa: str,
+) -> tuple[str, ...]:
+    """Real Yoruba First Vowel Elision (``core.phonology.BorderRule.
+    delete_first_vowel_in_hiatus``) at a compound boundary -- its own real
+    linguistic locus (Seidl's own examples, "de oko" -> "d'oko", are
+    phrase/compound-level, not single-root), unlike every other border
+    rule here, which only ever fires *inside* one root via ``word_
+    phonology.apply()`` (``word_builder.build_word`` has no bare, onset-
+    less medial syllable to trigger a rule like this one on -- ``_build_
+    onset`` always draws some consonant whenever a language's own
+    ``max_onset`` is nonzero). Operates on the two boundary-adjacent
+    tokens directly rather than re-syllabifying either word's whole flat
+    ``ipa`` string from scratch (the exact ambiguity ``word_phonology.
+    py``'s own module docstring explains working on already-known
+    syllable tuples avoids) -- a vowel-hiatus trigger only ever needs its
+    own two boundary tokens, never the rest of either word. ``first_
+    tokens`` is ``ipa_tokenizer.tokenize``'s own raw ``(symbol, deco)``
+    pairs (not the joined "symbol+deco" strings ``_compound_entry`` builds
+    its own prefix from) -- checking the bare *symbol* is what matters
+    for "is this a vowel," not a joined string a stray decoration
+    character could make look like a different symbol.
+
+    Returns ``first_tokens``' own joined "symbol+deco" strings, unchanged
+    unless: some rule in this language's own resolved ``syllable_
+    structure.border_rules`` has ``delete_first_vowel_in_hiatus`` set;
+    ``grammar.compound_linker`` is empty (a non-empty linker means
+    there's no genuine V#V contact to begin with); ``first_tokens``' own
+    last symbol is a vowel, and ``second_ipa``'s own first symbol is one
+    too; and the per-compound roll (this language's own ``syllable_
+    border_strictness`` override, else the matching rule's own
+    ``default_strictness`` -- same semantics as ``word_builder.build_
+    word``'s own per-word roll) fires -- in which case the last token is
+    dropped."""
+    joined = tuple(symbol + deco for symbol, deco in first_tokens)
+    rules = tuple(r for r in language.syllable_structure.border_rules if r.delete_first_vowel_in_hiatus)
+    if not rules or language.grammar.compound_linker or not first_tokens:
+        return joined
+    vowels = frozenset(language.phonology.vowel_symbols())
+    if first_tokens[-1][0] not in vowels:
+        return joined
+    known = inflection_gen._known_symbols_for(language.phonology)
+    second_stripped = second_ipa.replace(STRESS_MARK, "").replace(WORD_ACCENT_MARK, "")
+    second_tokens = ipa_tokenizer.tokenize(second_stripped, known)
+    if not second_tokens or second_tokens[0][0] not in vowels:
+        return joined
+    next_vowel = second_tokens[0][0]
+    strictness = language.spec.traits.syllable_border_strictness
+    for rule in rules:
+        if next_vowel == rule.hiatus_elision_exception:
+            continue
+        if rng.random() < (strictness if strictness is not None else rule.default_strictness):
+            return joined[:-1]
+    return joined
+
+
 def _compound_entry(
     language: Language, modifier: LexicalEntry, head: LexicalEntry, token: str, pos: PartOfSpeech = PartOfSpeech.NOUN,
 ) -> LexicalEntry | None:
@@ -1266,9 +1330,10 @@ def _compound_entry(
     first, second = (modifier, head) if grammar.compound_order == "modifier_head" else (head, modifier)
     known = inflection_gen._known_symbols_for(language.phonology)
     stripped = first.ipa.replace(STRESS_MARK, "").replace(WORD_ACCENT_MARK, "")
-    symbols = tuple(symbol + deco for symbol, deco in ipa_tokenizer.tokenize(stripped, known))
-    affix = InflectionAffix(label="compound", prefix=symbols + tuple(grammar.compound_linker))
+    first_tokens = ipa_tokenizer.tokenize(stripped, known)
     rng = _translation_rng(language, f"compound:{first.ipa}:{second.ipa}")
+    symbols = _elide_first_vowel_in_hiatus(language, rng, first_tokens, second.ipa)
+    affix = InflectionAffix(label="compound", prefix=symbols + tuple(grammar.compound_linker))
     kwargs = {**_stress_and_word_accent_kwargs(language), "morphophonology": None}  # no harmony across a compound
     ipa = inflection_gen.apply_affix(rng, affix, second.ipa, language.phonology, **kwargs)
     spelled = apply_grammatical_spelling(language.romanization, language.romanization.apply(ipa), pos)

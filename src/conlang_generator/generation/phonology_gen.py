@@ -2152,7 +2152,7 @@ rule_count``'s own docstring -- confirmed with the user)."""
 
 
 def _select_border_rules(
-    rng: random.Random, weighted_profiles: WeightedProfiles, traits: TraitProfile
+    rng: random.Random, weighted_profiles: WeightedProfiles, traits: TraitProfile, inventory_symbols: frozenset[str]
 ) -> tuple[BorderRule, ...]:
     """Roadmap section 5's rule lottery -- stage 1 of 3 (see ``word_
     builder.build_word``/``word_phonology.apply`` for stages 2/3), run
@@ -2172,6 +2172,16 @@ def _select_border_rules(
     strictness`` (a different layer entirely, stage 2 -- see its own
     docstring).
 
+    A candidate whose own ``BorderRule.output_symbols()`` isn't a subset of
+    ``inventory_symbols`` (this run's own already-finalized ``consonants``/
+    ``vowels``) is dropped before the lottery even runs -- a real caught
+    bug otherwise: the cross-profile lottery above means e.g. a non-
+    Swedish/Norwegian-sourced language can land the retroflex-merger rule
+    and write a bare "ʈ" into a word despite that symbol never having been
+    drawn into this specific generation's own consonant set. Deletion-type
+    and hiatus-type rules never write a new symbol, so they're never
+    filtered out this way.
+
     ``traits.syllable_border_rule_count`` left ``None`` (the default) --
     each candidate rolls independently; the resulting count is itself the
     "random... dial for the number of rules" the user asked for, no count
@@ -2181,6 +2191,9 @@ def _select_border_rules(
     shrinking-list loop is simplest and plenty fast, no need for a fancier
     reservoir algorithm."""
     origin_weight = {profile.name: weight for profile, weight in weighted_profiles}
+    eligible_pool = tuple(
+        (origin, rule) for origin, rule in BORDER_RULE_POOL if rule.output_symbols() <= inventory_symbols
+    )
 
     def lottery_weight(origin: str) -> float:
         return biased_probability(
@@ -2189,7 +2202,7 @@ def _select_border_rules(
         )
 
     if traits.syllable_border_rule_count is not None:
-        pool = list(BORDER_RULE_POOL)
+        pool = list(eligible_pool)
         count = min(traits.syllable_border_rule_count, len(pool))
         selected: list[BorderRule] = []
         for _ in range(count):
@@ -2199,7 +2212,7 @@ def _select_border_rules(
             index = rng.choices(range(len(pool)), weights=weights)[0]
             selected.append(pool.pop(index)[1])
         return tuple(selected)
-    return tuple(rule for origin, rule in BORDER_RULE_POOL if rng.random() < lottery_weight(origin))
+    return tuple(rule for origin, rule in eligible_pool if rng.random() < lottery_weight(origin))
 
 
 def generate_phonology(
@@ -2629,7 +2642,7 @@ def generate_phonology(
         onset_cluster_multipliers=onset_cluster_multipliers,
         coda_cluster_multipliers=coda_cluster_multipliers,
         vowel_harmony=vowel_harmony,
-        border_rules=_select_border_rules(rng, weighted_profiles, traits),
+        border_rules=_select_border_rules(rng, weighted_profiles, traits, frozenset(inventory.all_symbols())),
     )
 
     tonal_probability = (

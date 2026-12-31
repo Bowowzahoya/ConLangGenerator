@@ -3,12 +3,16 @@ real articles, an overt copula with tense/agreement marking, and case
 marking under both alignments) and its generate-and-compare decoding back
 out again (Stage 5)."""
 
-from conlang_generator.core.phonology import ToneLevel
+import random
+
+from conlang_generator.core.phonology import BorderRule, ToneLevel
 from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.core.traits import TraitProfile
+from conlang_generator.generation import ipa_tokenizer
 from conlang_generator.generation.generator import generate_language
+from conlang_generator.generation.inflection_gen import _known_symbols_for
 from conlang_generator.llm.fake_client import FakeLLMClient
-from conlang_generator.translation import sentence_planner
+from conlang_generator.translation import sentence_planner, translator
 from conlang_generator.translation.translator import translate_to_conlang, translate_to_english
 
 # seed=4 (default traits): has_articles=True, has_overt_copula=True,
@@ -411,3 +415,93 @@ def test_lexical_tone_sandhi_changes_not_before_a_real_falling_tone_neighbor():
     # whatever its own citation tone started as (the rule only checks
     # the *following* syllable's tone, not "not"'s own).
     assert "̌" in spoken_not  # combining caron -- ToneLevel.RISING's own mark
+
+
+# Yoruba's own vowel-hiatus BorderRule (roadmap section 5's second
+# follow-up) fires inside a single root via word_phonology._resolve_
+# vowel_hiatus (tested directly in test_word_phonology.py), but real
+# Yoruba hiatus is actually a compound/phrase-boundary phenomenon --
+# word_builder._build_onset never produces the bare, onset-less medial
+# syllable this rule needs inside one root. So it's also wired into
+# translator._compound_entry via this helper, tested directly here the
+# same way test_word_phonology.py tests the engine-level passes directly.
+_YORUBA_HIATUS_RULE = BorderRule(delete_first_vowel_in_hiatus=True, hiatus_elision_exception="i")
+
+
+def _hiatus_language():
+    """A real generated language (not a hand-built fake) with Yoruba's own
+    hiatus rule spliced onto its syllable_structure -- mirrors this file's
+    own ``_language`` fixture pattern of adjusting one real generated
+    language via ``model_copy`` rather than constructing one from scratch."""
+    language = generate_language("T", GenerationSpec(prompt="p", seed=30), FakeLLMClient())
+    structure = language.syllable_structure.model_copy(update={"border_rules": (_YORUBA_HIATUS_RULE,)})
+    return language.model_copy(update={"syllable_structure": structure})
+
+
+def _tokenize(language, ipa):
+    known = _known_symbols_for(language.phonology)
+    return ipa_tokenizer.tokenize(ipa, known)
+
+
+def _joined(tokens):
+    return tuple(symbol + deco for symbol, deco in tokens)
+
+
+def test_hiatus_elision_drops_the_first_words_final_vowel_at_a_compound_boundary():
+    language = _hiatus_language()
+    vowels = list(language.phonology.vowel_symbols())
+    consonants = list(language.phonology.consonant_symbols())
+    first_tokens = _tokenize(language, consonants[0] + vowels[0])
+    second_ipa = vowels[1] + consonants[1]
+    result = translator._elide_first_vowel_in_hiatus(language, random.Random(1), first_tokens, second_ipa)
+    assert result == (consonants[0],)  # the trailing vowel is dropped, its own onset survives
+
+
+def test_hiatus_elision_is_blocked_by_its_own_exception_vowel():
+    language = _hiatus_language()
+    vowels = list(language.phonology.vowel_symbols())
+    consonants = list(language.phonology.consonant_symbols())
+    if "i" not in vowels:
+        return  # this seed's own inventory doesn't include the exception vowel -- nothing to test
+    first_tokens = _tokenize(language, consonants[0] + vowels[0])
+    second_ipa = "i" + consonants[1]
+    result = translator._elide_first_vowel_in_hiatus(language, random.Random(1), first_tokens, second_ipa)
+    assert result == _joined(first_tokens)  # unchanged: /i/ blocks elision even though both sides are vowels
+
+
+def test_hiatus_elision_is_a_no_op_when_the_first_word_ends_in_a_consonant():
+    language = _hiatus_language()
+    vowels = list(language.phonology.vowel_symbols())
+    consonants = list(language.phonology.consonant_symbols())
+    first_tokens = _tokenize(language, vowels[0] + consonants[0])
+    second_ipa = vowels[1] + consonants[1]
+    result = translator._elide_first_vowel_in_hiatus(language, random.Random(1), first_tokens, second_ipa)
+    assert result == _joined(first_tokens)  # no genuine V#V contact -- the boundary is consonant-mediated
+
+
+def test_hiatus_elision_is_a_no_op_when_the_language_has_no_hiatus_rule():
+    # Explicitly stripped to () rather than just using this file's own
+    # _language fixture unmodified -- any generated language can land the
+    # Yoruba hiatus rule via the cross-profile lottery regardless of its
+    # own source(s), so an arbitrary seed isn't a reliable "no rule" case.
+    language = _language(_NOM_ACC_SEED)
+    structure = language.syllable_structure.model_copy(update={"border_rules": ()})
+    language = language.model_copy(update={"syllable_structure": structure})
+    vowels = list(language.phonology.vowel_symbols())
+    consonants = list(language.phonology.consonant_symbols())
+    first_tokens = _tokenize(language, consonants[0] + vowels[0])
+    second_ipa = vowels[1] + consonants[1]
+    result = translator._elide_first_vowel_in_hiatus(language, random.Random(1), first_tokens, second_ipa)
+    assert result == _joined(first_tokens)
+
+
+def test_hiatus_elision_is_a_no_op_when_the_grammar_inserts_a_compound_linker():
+    language = _hiatus_language()
+    linked_grammar = language.grammar.model_copy(update={"compound_linker": ("o",)})
+    language = language.model_copy(update={"grammar": linked_grammar})
+    vowels = list(language.phonology.vowel_symbols())
+    consonants = list(language.phonology.consonant_symbols())
+    first_tokens = _tokenize(language, consonants[0] + vowels[0])
+    second_ipa = vowels[1] + consonants[1]
+    result = translator._elide_first_vowel_in_hiatus(language, random.Random(1), first_tokens, second_ipa)
+    assert result == _joined(first_tokens)  # an inserted linker means there's no genuine V#V contact to begin with

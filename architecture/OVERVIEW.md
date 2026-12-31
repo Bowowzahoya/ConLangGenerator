@@ -11173,3 +11173,271 @@ reading code or one-off ad hoc scripts.
   a later seed (10) where that coincidence doesn't arise, rather than touching the shared helper other
   passing tests still rely on at seed 7, the same precedent `test_derivation.py` and two tests fixed in the
   lottery-engine pass above already established for this exact shape of flakiness.
+
+- **Roadmap section 5, a third `BorderRule` shape: class-based regressive obstruent-voicing
+  assimilation (Polish, Russian, Serbo-Croatian, Dutch).** The 53-language survey above flagged real
+  regressive voicing assimilation (a coda obstruent's own voicing flips to match whichever voicing the
+  *following* onset happens to have, either direction -- real Polish "prośba" -> [prɔʑba], "wódka" ->
+  [vutka]) as fitting the engine conceptually but not either existing shape (substitution,
+  nucleus-deletion) cleanly, and asked whether to enumerate literal pairs or add a new class-based
+  trigger. Resolved in favor of a new shape for a concrete representational reason, not just taste: the
+  real trigger is "any onset obstruent of a given voicing," not one specific onset symbol -- literal
+  `PairSubstitution` entries would need every voiced/voiceless pair crossed against every possible
+  triggering onset of matching voicing (for Polish's ~9 pairs, up to ~160 near-duplicate entries), while a
+  natural-class shape needs only the pairs themselves.
+
+  `BorderRule` gained `voicing_pairs: tuple[tuple[str, str], ...]` ((voiceless, voiced) symbol pairs) as a
+  third mutually-exclusive shape. `word_phonology._apply_substitutions` gained a `voicing_rules` parameter:
+  at each cross-syllable boundary, a literal substitution match (existing `pair_to_result` lookup) still
+  wins first; only when none matches does a new fallback check whether the coda's own symbol and the next
+  onset's own symbol are both known pair members with *different* voicing, in which case the coda flips to
+  its own paired counterpart (never the onset -- always regressive, matching the real phenomenon). The rest
+  of the loop (no-op check, `is_valid_syllable` legality check, commit) is unchanged and was already
+  shape-agnostic.
+
+  **Confirmed, before writing any profile data, that this doesn't conflict with the existing
+  `coda_devoicing` flag** Polish/Russian/Dutch already set (a static, word-final-only exclusion --
+  `phonology_gen.py` assigns the devoiced set to `SyllableStructure.excluded_final_coda_consonants`, which
+  `is_valid_syllable` only consults when `final=True`). `_apply_substitutions`'s own cross-boundary scan
+  only ever checks syllable `i` of an `(i, i+1)` pair, which by construction is never the word's last
+  syllable, so a voiced obstruent the new rule produces at an internal boundary is never blocked by that
+  exclusion -- no profile-level fix needed, unlike Japanese's earlier `restricted_coda_consonants`/"m" case
+  in the four-rule pass above.
+
+  **Real-world verification surfaced a genuine cross-linguistic subtlety, not asserted up front:** Russian
+  and Serbo-Croatian both independently document /v/ as patterning with sonorants for *this specific rule*
+  -- it undergoes voicing itself but doesn't trigger assimilation in a preceding obstruent (the "underlying
+  /w/" analysis is the most-cited account, though the literature doesn't fully agree on the mechanism;
+  Padgett's acoustic work ties it to /v/'s own quasi-sonorant phonetics instead). Polish's /v/, by contrast,
+  is documented as a full, ordinary participant. Rather than encode a disputed asymmetric mechanism the
+  engine's symmetric pair-dict design can't cleanly express anyway, Russian's and Serbo-Croatian's own
+  `voicing_pairs` simply leave /v/ (and Russian's palatalized /vʲ/) out entirely, with a comment naming the
+  abstention and its reason -- an honest "this project can't adjudicate a contested mechanism" omission,
+  same standard as every other curated fact here. Dutch's own entry is scoped even further: the acoustic
+  literature (Jansen 2007; Slis 1983) treats Dutch's version as more a low-level phonetic coarticulation
+  than a categorical rule (`default_strictness: 0.6`, lower than the other three's `1.0`), and specifically
+  found that a voiced-*fricative* trigger more often shows the *opposite* (progressive) direction -- so
+  Dutch's own pairs are just the two voiced-plosive-triggered ones (`p/b`, `t/d`; this inventory has no
+  /g/, so /k/ has no partner either), not the full set the other three languages get.
+
+  Each of the four profiles' own real pairs, grounded in that profile's already-curated `consonants` list
+  (only pairing symbols actually present): `polish.yaml` (9 pairs, citing prośba/wódka),
+  `russian.yaml` (9 pairs including the profile's own already-curated palatalized series, since
+  palatalization and voicing are orthogonal facts; citing вокзал), `serbo_croatian.yaml` (8 pairs, citing
+  svadba/težak->teška -- verified via Volenec's own Optimality-Theory analysis of this exact phenomenon,
+  replacing an initial pair of invented-not-verified examples caught before they shipped), `dutch.yaml` (2
+  pairs, citing zakdoek).
+
+  Tests: 9 new `tests/test_word_phonology.py` cases (both directions firing for Polish/Serbo-Croatian, a
+  same-voicing no-op, an illegal-result-skipped case mirroring Korean's own precedent, Russian's palatalized
+  series pairing independently of the plain one, Russian's /v/ confirmed as neither trigger nor target, a
+  deliberately-scoped Dutch check proving the excluded fricative case stays untouched, and one proving a
+  literal `PairSubstitution` rule wins over a `voicing_pairs` fallback at a boundary where both could
+  match). `test_syllable_border_rules.py`'s exact-pool-size assertion bumped 9 -> 13 and its sourceless-
+  lottery baseline bound recomputed (13 candidates: `1-(1-0.08)**13 ≈ 0.66` expected hit rate, widened to
+  <80% rather than loosened arbitrarily) the same way the four-rule pass above did for 5 -> 9.
+
+  **Two real mistakes caught before shipping, same discipline as the four-rule pass above:** a stray IPA
+  "script g" turned up again, this time in a Russian comment -- fixed the same way, swap to ASCII, data
+  untouched. More substantively, a live-CLI check (tracing every `word_phonology.apply()` call during real
+  generation, not just reading the saved lexicon) was needed to resolve an initial false alarm: a flat
+  grep over a generated Polish/Russian/Serbo-Croatian lexicon for "unconverted" voicing-mismatched adjacent
+  symbol pairs turned up real hits (e.g. Polish "zp"/"zt"), which first looked like the rule failing to
+  fire. Tracing confirmed every one of those was a symbol pair *inside one syllable's own multi-consonant
+  coda cluster* (e.g. `coda=('z','p')`), never a genuine cross-syllable coda-to-onset boundary -- exactly
+  the scope this rule (and Korean's own substitution rules before it) was always defined to touch, not a
+  bug. Separately confirmed, by tracing, that every boundary where the rule *did* have a genuine
+  cross-syllable trigger produced the linguistically correct output in both directions for all four
+  languages.
+
+  Full suite after: 2631 passed, 17 skipped, 0 failed, with 5 more seed-shifted fixtures re-found (same
+  "new `rng` draw odds shift downstream content" reason as every prior pool-growing pass) --
+  `test_reference_only_symbols_and_tones.py`, `test_webui.py` (two cases), `test_word_formation.py` (kept
+  in sync with its own `test_webui.py` cross-reference again), and one genuinely new case: `test_sound_
+  change.py::test_evolving_with_no_new_contact_still_uses_the_base_languages_curated_spelling_rules` --
+  its base language sources directly from Dutch, which just gained its own curated rule for the first
+  time, so this fixture's `generate_phonology` draw changed for a more specific reason than the pool's
+  size alone (Dutch itself is now a matched-source candidate, not just one more unmatched pool member).
+
+- **Roadmap section 5, a second follow-up: Swedish/Norwegian /r/+dental retroflexion-with-merger, and
+  Yoruba First Vowel Elision -- the survey's remaining two "needs a genuinely new rule shape" candidates
+  that held up; its third, Tamil gemination, didn't.**
+
+  **Tamil gemination, researched and dropped.** The originally-envisioned phenomenon (coda /l/ deletion
+  triggering compensatory gemination of the following onset) turned out to have no source behind it --
+  several targeted searches (Schiffman's reference grammar, a Penn Tamil teaching page, Old Tamil
+  sonorant-gemination literature) found nothing supporting that specific shape. The real, well-documented
+  Tamil gemination fact is a *different* one: compound-noun initial-stop doubling (a UChicago Tamil
+  course page's own cited example, கோழி + கறி -> கோழிக்கறி, "kozhi" + "kari" -> "kozhikkari", "chicken
+  curry" -- the second compound member's own initial voiceless stop doubles when the first ends in a
+  short vowel). But Nagarajan's own phonological paper on this exact rule says it's "also governed by
+  syntactic environments, so it does not always apply even when the phonological conditions are met" --
+  i.e. real linguists already describe it as partly syntax/compound-structure-conditioned, not a clean
+  phonological rule a flat random pick could fairly flatten -- the same bar that already excludes
+  Persian/Basque/Georgian/Mongolian verb conjugation and Mongolian/Khmer/Nama/Quechua's own border-rule
+  candidates. Dropped rather than curated on weaker footing than everything else in the pool; this pass
+  ported two new rule shapes, not three.
+
+  **Swedish/Norwegian retroflexion-with-merger: confirmed solid, no profile conflict to resolve.** Both
+  profiles already curate the retroflex series (ʈ/ɖ/ɳ/ʂ) as independently-drawable *coda* phonemes, with
+  an existing comment calling them "the surface outcome of real /r/+dental sandhi" -- at first glance a
+  potential double-modeling conflict with a new live border rule producing the *same* symbols. A web
+  search resolved this before writing any code: Wikipedia's "Fusion (phonetics)" entry and a Utrecht
+  University phonology chapter on Scandinavian retroflexion both describe this as a live sandhi *process*
+  distinct from (but using the same surface symbols as) an already-lexicalized outcome -- "Swedish and
+  Norwegian are assumed to have both a retroflex phoneme and a retroflexion sandhi process." So the
+  static curation and the new rule model two real, coexisting facts, not a conflict: a lexicalized
+  outcome that can appear anywhere, and a live cross-syllable process that also produces the same symbols
+  when /r/ meets a dental at a boundary this project's own syllable-building creates.
+
+  `PairSubstitution` (not a new `BorderRule` shape -- this fits the existing substitution shape, just
+  needs one more capability) gained `delete_onset: bool`: real Swedish "kort" [kɔʈ] has exactly one
+  consonant where underlying /r/+/t/ met, not two, and the existing `new_coda`/`new_onset` convention
+  (empty string meaning "unchanged") had no way to say "this slot becomes empty" -- confirmed by reading
+  `SyllableStructure.is_valid_syllable` directly first that no minimum-onset/minimum-coda check exists
+  anywhere in it, so an onset that becomes `()` is never rejected on that basis alone. `word_phonology.
+  _apply_substitutions` now builds `new_coda`/`new_next_onset` as full tuples directly (replacing the
+  previous single-symbol `new_c1`/`new_c2` construction) so a matched pair with `delete_onset` set can
+  drop the next syllable's own onset-initial consonant via `next_onset[1:]` instead of rewriting it --
+  correctly preserving the *rest* of a multi-consonant onset cluster when only its first member is
+  consumed (confirmed live: a traced real generation showed `('t','n')`'s own onset correctly reduced to
+  just `('n',)`, not wiped out entirely). `swedish.yaml`/`norwegian.yaml` each got the same four real
+  pairs (r+t->ʈ, r+d->ɖ, r+n->ɳ, r+s->ʂ), already pinned down by each profile's own pre-existing
+  orthography (ʈ<-rt, ɖ<-rd, ɳ<-rn, ʂ<-rs).
+
+  Verified by tracing every `word_phonology.apply()` call during real Swedish/Norwegian generation (same
+  method the voicing pass established): confirmed real merges firing correctly across many seeds,
+  confirmed cluster-preservation working (`('t','j')` -> `('j',)`, not emptied), and confirmed every
+  apparent "missed" r+dental trigger found by a broader scan was `is_valid_syllable` correctly declining
+  an illegal nucleus+coda combination for that specific randomly-generated language's own resolved
+  phonotactics (e.g. `(oː, ʈ)` not among that run's own attested nucleus-coda pairs) -- the same "abstain
+  rather than fabricate" discipline this traced-verification method already proved correct for the
+  voicing pass, not a bug.
+
+  **Yoruba First Vowel Elision: a fourth `BorderRule` shape, and a second wiring point beyond the usual
+  one.** Real Yoruba vowel hiatus is genuinely contested in its *exact* resolution (Orie & Pulleyblank's
+  prosodic/monosyllable-conditioned account; Awóbùlúyì's two separate assimilation rules; Komolafe's
+  harmonic-constraint account; real dialect variation per Olúmúyìwá on Èkìtì) -- this models just the one
+  clean, well-cited generalization with concrete real examples that all those sources agree is real:
+  Seidl's First Vowel Elision (the first vowel in a V1#V2 hiatus deletes, except when V2 is /i/ -- real
+  "de oko" -> "d'oko" "to the farm", "ra ẹja" -> "r'ẹja" "buy the fish"), with an honest comment that the
+  fuller picture is more nuanced.
+
+  `BorderRule` gained its fourth shape: `delete_first_vowel_in_hiatus: bool` plus `hiatus_elision_
+  exception: str`. A new `word_phonology._resolve_vowel_hiatus` pass (run in `apply()` right after
+  deletion-type rules, before substitution-type rules -- same "shrinks the word, so run before the
+  boundary-rewrite pass" rationale the module already documents for `_delete_nuclei`) scans **left to
+  right** -- the opposite direction from `_delete_nuclei`'s own right-to-left scan, because this is a
+  *forward* merge: syllable `i`'s own onset is what survives, carried onto syllable `i+1`'s own
+  nucleus/coda, not the other way around. Re-checks the same index after a merge (the list shrinks in
+  place), so a chain of 3+ hiatus syllables resolves correctly in one pass -- confirmed directly
+  (`[(m,a,()), ((),a,()), ((),a,())]` -> `[(m,a,())]`).
+
+  **A significant finding during verification, not a bug in the new code: the rule is structurally inert
+  in ordinary single-root generation.** Tracing confirmed `word_builder._build_onset` never produces a
+  bare, onset-less medial syllable for *any* language when `max_onset > 0` -- its own candidate pool is
+  built from "every consonant plus every legal cluster," with no "no onset at all" option, so the
+  structural precondition this rule needs (coda empty AND next onset empty) never arises from ordinary
+  per-syllable generation. Real Yoruba's own vowel hiatus is, per every source surveyed, primarily a
+  phrase/compound-boundary phenomenon anyway (Seidl's own examples are two words, "de" + "oko", not one
+  root) -- and this project's own compounding path (`translation.translator._compound_entry`) builds a
+  compound by literally concatenating one word's own tokenized symbols as a prefix onto the other's own
+  already-affixed stem, never re-running `word_phonology.apply()` at the new boundary it creates.
+
+  Flagged to the user before proceeding rather than silently shipping an inert rule or silently expanding
+  scope -- offered three options (wire it into compounding too; ship as-is with a documented limitation;
+  drop it like Tamil). **Chosen: wire it into compounding.** A new `translator._elide_first_vowel_in_
+  hiatus` helper runs inside `_compound_entry`, right before the existing affix-construction step,
+  deliberately *not* by re-syllabifying either word's whole flat `ipa` string from scratch (exactly the
+  ambiguity `word_phonology.py`'s own module docstring already explains working on known syllable tuples
+  avoids) -- a vowel-hiatus trigger only ever needs its own two boundary tokens, so the helper works
+  directly on `ipa_tokenizer.tokenize`'s own raw `(symbol, deco)` pairs for the first word's own trailing
+  token and a one-off tokenize of the second word's own leading token, checking each against `language.
+  phonology.vowel_symbols()`. Reuses the per-compound `rng` the surrounding function already creates
+  (`_translation_rng(language, f"compound:{...}")`) for its own roll against `language.spec.traits.
+  syllable_border_strictness` (falling back to the matching rule's own `default_strictness`) -- same
+  semantics as `word_builder.build_word`'s own per-word roll, and the same reproducibility guarantee.
+  Gated on `language.syllable_structure.border_rules` actually containing a hiatus-type rule and on
+  `grammar.compound_linker` being empty (a non-empty linker means there's no genuine V#V contact to
+  resolve), so every other language's compounding is completely unaffected -- confirmed: the helper
+  returns immediately, consuming no `rng` draw at all, whenever a language's own resolved rule set has no
+  hiatus rule.
+
+  **An empirical sweep found zero firings, and tracing why confirms the wiring itself is correct --
+  the bottleneck is upstream, in what the *second* compound component's own form happens to be.** A
+  direct isolated smoke test of `_elide_first_vowel_in_hiatus` first confirmed all three cases work
+  (genuine hiatus elides correctly, the /i/ exception blocks it, a non-hiatus pair is a no-op); a
+  large traced sweep (~400 seeds, `vocabulary_size=496`, `compound_likelihood=1.0`) then found 43 real
+  compound events where this language's own rule set had the hiatus rule active. 36 of those 43 had
+  the *first* component ending in a vowel (unsurprising -- real Yoruba words commonly do), but **none
+  of the 43** had a vowel-*initial* second component, so the full V#V trigger condition never actually
+  arose in this sample. `word_builder._build_onset`'s own "always draws some consonant" limitation
+  (above) only explains why an *algorithmically-coined* component can't be vowel-initial; real whole-
+  word borrowing (`real_lexicon.real_words`) is a separate path that bypasses `_build_onset` entirely
+  and does supply vowel-initial forms for Yoruba surprisingly often (83 of its own 102 curated real
+  entries, including exactly the kind of common nouns -- "water" ōmī, "fire" īná, "moon" ōʃù -- that
+  head several of `word_relations.py`'s own curated compounds) -- but `_resolve_component` only ever
+  reaches that path for a gloss that isn't *already* in the lexicon (`_find_word` returns the existing
+  entry first), and in this sample, apparently, it simply didn't land there for any of these 43 second
+  components. So the mechanism is real, correctly wired, and theoretically reachable -- just rare
+  enough that an empirical sample this size didn't catch it firing even once. Left as a documented,
+  honest rarity rather than chased further: forcing a higher real-word-borrowing rate to make this one
+  rule fire more often would be tuning an unrelated mechanism for this rule's sake, not fixing a bug in
+  it.
+
+  Deliberately **not** expanded further into fixing `_build_onset` itself to occasionally omit an onset --
+  that's a separate, much bigger decision about every language's own onset-presence odds in ordinary
+  generation, not something to fold into one language's border-rule port.
+
+  **Two real, pre-existing bugs surfaced by the full-suite run after this batch, neither specific to
+  Swedish/Norwegian/Yoruba -- both fixed.** Growing `BORDER_RULE_POOL` (13 -> 16) shifts `generate_
+  phonology`'s own lottery-selection `rng` draw for *every* seed, the same "new content reorders
+  downstream draws" effect every prior pool-growing pass has had -- but this time two genuinely new
+  failures turned up alongside the usual seed-shifted fixtures, each traced back to a real bug that
+  simply hadn't been *exposed* by any seed in [1, 45) before, not something this batch's own rule
+  shapes caused directly:
+
+  1. **A border rule selected via the cross-profile lottery can write a symbol that was never drawn
+     into *this* generation's own phoneme inventory.** `test_syllable_splice_rate_one_still_produces_
+     a_full_phonotactically_valid_lexicon` failed on a Korean/Mongolian-sourced seed that had randomly
+     landed one of the voicing-assimilation rules (Polish/Russian/Serbo-Croatian/Dutch, from the
+     *first* follow-up pass, not this one) and used it to write a plain "g" into a lexicon entry even
+     though this specific generation's own consonant set only ever drew "k" (no plain "g" at all). The
+     lottery (`_select_border_rules`) was never checking whether a candidate rule's own *written*
+     symbols -- as opposed to its *trigger* symbols, which are inherently already present whenever a
+     rule fires -- are actually in the inventory being built; a rule like Korean's own (whose outputs
+     happen to be common, almost-always-present symbols like /ŋ/) could get away with this by sheer
+     frequency, but Swedish/Norwegian's rare retroflex outputs (ʈ/ɖ/ɳ/ʂ) or an unlucky voicing-pair
+     output make the gap far more likely to actually bite -- this batch's own pool growth was what
+     finally exposed a latent bug in a *different* rule, by shifting which rule a given seed happens
+     to land on. Fixed with a new `BorderRule.output_symbols()` method (every symbol a rule could
+     *write* -- a substitution's own `new_coda`/`new_onset` when set, or both members of every
+     `voicing_pairs` pair, since the natural-class trigger means either member could end up being the
+     one that fires and gets replaced by the other; deletion-type and hiatus-type rules always return
+     an empty set, since they only ever delete or carry forward a symbol that's already there) and a
+     new filter in `_select_border_rules`, which now takes the generation's own already-finalized
+     `inventory_symbols` and drops any candidate whose `output_symbols()` isn't a subset before the
+     lottery runs at all -- the same "abstain rather than fabricate" discipline already used
+     throughout this engine, just applied one stage earlier (rule *selection*, not rule *application*)
+     than every other instance of it. Confirmed clean via a broad sweep (60 seeds, default traits,
+     `syllable_splice_rate=1.0`) after the fix: zero inventory-mismatched symbols anywhere.
+  2. **`translator._may_spell`'s decode prefilter had a false-negative gap outside its own "all-*"
+     (infix-splitting) mode.** `test_inflected_nouns_of_every_class_decode_and_reproduce_the_token`
+     failed on an unrelated seed (a Hindi/Bengali-style schwa-deletion border rule, not this batch's
+     own new shapes) where a 4-letter noun stem landed in a `noun_paradigms` declension class with its
+     own overridden two-element plural suffix; the resulting inflected form, after that paradigm
+     override plus this language's own romanization, shared literally no letters with the original
+     stem. `_may_spell`'s existing "short stems are always tried" leniency (already there specifically
+     to guard against exactly this kind of over-transformation) only applied inside the `mode.
+     startswith("all")` branch, never for "contains"/"start" mode -- so a short stem transformed
+     beyond recognition under those modes got wrongly filtered out before `_decode_noun`'s own
+     generate-and-compare loop ever got to try it, even though the true candidate would have matched
+     immediately once tried. Confirmed via direct reproduction (seed=41, "yaez" -> decode returns
+     `None` despite `_apply_case` on that exact entry reproducing the observed token byte-for-byte)
+     that this is a real false negative, not a seed collision -- and confirmed, via `git stash` back
+     to the pre-Phase-A committed state, that this same bug already existed before any of this
+     session's work; growing the pool just shifted which gloss/seed/paradigm combination happened to
+     land on it. Fixed by hoisting the short-stem leniency out of the "all-*"-only branch so it applies
+     in every mode. Costs a little decode performance (more short-stemmed candidates now reach the
+     full generate-and-compare check) -- re-ran the dedicated decode-speed tripwire (`test_decoding_
+     speed.py -m slow`) afterward and it stayed well under its own loose threshold.

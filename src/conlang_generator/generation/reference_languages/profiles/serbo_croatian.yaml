@@ -155,3 +155,28 @@ attested_onset_triples:
   - [g, d, j]
   - [p, l, j]
   - [k, l, j]
+
+border_rules:
+  # Real regressive obstruent-voicing assimilation: a coda obstruent takes
+  # on the following onset's own voicing, either direction -- real
+  # "svadba" "wedding" (root "svat-" + "-ba": underlying /t/ voices to
+  # [d] before voiced /b/, already reflected in standard spelling) and
+  # "težak" "heavy" -> feminine "teška" (/ʒ/ devoices to [ʃ] before
+  # voiceless /k/) are the standard cited examples (Volenec, "Hrvatsko
+  # jednačenje po zvučnosti u optimalnosnoj teoriji", Jezik 62). Unlike
+  # Russian/Polish/Dutch, this profile has no categorical word-final
+  # coda_devoicing of its own -- this rule is the primary real voicing
+  # fact modeled for this language, not a secondary addition. /x/ has no
+  # voiced counterpart in this inventory, so it's left out; /v/ is left
+  # out too -- the same documented "patterns with sonorants, doesn't
+  # trigger assimilation in a preceding obstruent" fact this project's
+  # own russian.yaml already abstains on for the identical reason.
+  - voicing_pairs:
+      - [p, b]
+      - [t, d]
+      - [k, g]
+      - [s, z]
+      - ["ʃ", "ʒ"]
+      - ["tɕ", "dʑ"]
+      - ["tʃ", "dʒ"]
+      - [ts, dz]

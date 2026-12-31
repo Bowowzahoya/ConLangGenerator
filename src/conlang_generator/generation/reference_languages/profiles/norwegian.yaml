@@ -146,3 +146,22 @@ attested_coda_triples:
   - [m, s, t]
   - [r, s, t]
   - [n, s, k]
+
+border_rules:
+  # Real /r/+dental retroflexion-with-merger, live at a cross-syllable
+  # boundary -- real "kort" [kɔʈ] has one consonant where underlying
+  # /r/+/t/ met, not two, same real fact and same orthography as
+  # Swedish's own already-curated series above. Coexists with this
+  # profile's own already-curated retroflex coda phonemes (lexicalized
+  # outcomes that can appear anywhere); this rule is the live synchronic
+  # process that also produces the same symbols at a genuine /r/+dental
+  # boundary this project's own syllable-building creates (a Utrecht
+  # University phonology chapter on Scandinavian retroflexion describes
+  # the Norwegian "retroflex rule" as applying across morpheme and word
+  # boundaries) -- this project only ever generates within one word, so
+  # this models the word-internal case.
+  - substitutions:
+      - {coda: r, onset: t, new_coda: "ʈ", delete_onset: true}
+      - {coda: r, onset: d, new_coda: "ɖ", delete_onset: true}
+      - {coda: r, onset: n, new_coda: "ɳ", delete_onset: true}
+      - {coda: r, onset: s, new_coda: "ʂ", delete_onset: true}
