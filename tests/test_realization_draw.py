@@ -151,6 +151,99 @@ def test_onset_and_coda_draw_independently_from_their_own_multiplier_tables():
     assert coda_p_rate < 0.5
 
 
+def _boundary_avoidance_fixture() -> PhonemeInventory:
+    # "t"/"d" share a place (alveolar, homorganic but not identical);
+    # "p" shares neither symbol nor place with "t" -- a clean baseline.
+    # Equal prevalence on all three isolates the new weighting from the
+    # pre-existing prevalence skew `_CONSONANTS` above deliberately has.
+    t = Consonant(ipa="t", place=Place.ALVEOLAR, manner=Manner.STOP, voiced=False, prevalence=1.0)
+    d = Consonant(ipa="d", place=Place.ALVEOLAR, manner=Manner.STOP, voiced=True, prevalence=1.0)
+    p = Consonant(ipa="p", place=Place.BILABIAL, manner=Manner.STOP, voiced=False, prevalence=1.0)
+    return PhonemeInventory(consonants=(t, d, p), vowels=(_VOWEL_A,))
+
+
+def _boundary_avoidance_structure() -> SyllableStructure:
+    return SyllableStructure(max_onset=1, max_coda=0)
+
+
+def test_boundary_avoidance_dials_are_a_no_op_at_zero():
+    # Roadmap: TraitProfile.identical_consonant_avoidance/homorganic_
+    # boundary_avoidance (core/traits.py) -- both default off here
+    # reproduces today's plain-prevalence behavior exactly, onset "t"
+    # right after a coda "t" included.
+    inventory, structure = _boundary_avoidance_fixture(), _boundary_avoidance_structure()
+    rng = random.Random(10)
+    outcomes = [word_builder._build_onset(rng, inventory, structure, prev_coda_final="t") for _ in range(6000)]
+    t_rate = sum(1 for o in outcomes if o == ("t",)) / len(outcomes)
+    d_rate = sum(1 for o in outcomes if o == ("d",)) / len(outcomes)
+    p_rate = sum(1 for o in outcomes if o == ("p",)) / len(outcomes)
+    assert t_rate == pytest.approx(1 / 3, abs=0.02)
+    assert d_rate == pytest.approx(1 / 3, abs=0.02)
+    assert p_rate == pytest.approx(1 / 3, abs=0.02)
+
+
+def test_identical_consonant_avoidance_downweights_only_the_exact_repeat():
+    inventory, structure = _boundary_avoidance_fixture(), _boundary_avoidance_structure()
+    rng = random.Random(11)
+    outcomes = [
+        word_builder._build_onset(
+            rng, inventory, structure, prev_coda_final="t", identical_consonant_avoidance=1.0,
+        )
+        for _ in range(6000)
+    ]
+    t_rate = sum(1 for o in outcomes if o == ("t",)) / len(outcomes)
+    d_rate = sum(1 for o in outcomes if o == ("d",)) / len(outcomes)
+    p_rate = sum(1 for o in outcomes if o == ("p",)) / len(outcomes)
+    # "d" (same place, not identical) is untouched by this dial alone --
+    # only the exact repeat "t" is downweighted.
+    assert d_rate == pytest.approx(p_rate, abs=0.03)
+    assert t_rate < d_rate
+    assert t_rate > 0  # the floor (_IDENTICAL_BOUNDARY_FLOOR) keeps it possible, never zero
+
+
+def test_homorganic_boundary_avoidance_downweights_same_place_without_double_penalizing_identity():
+    inventory, structure = _boundary_avoidance_fixture(), _boundary_avoidance_structure()
+    rng = random.Random(12)
+    outcomes = [
+        word_builder._build_onset(
+            rng, inventory, structure, prev_coda_final="t", homorganic_boundary_avoidance=1.0,
+        )
+        for _ in range(6000)
+    ]
+    t_rate = sum(1 for o in outcomes if o == ("t",)) / len(outcomes)
+    d_rate = sum(1 for o in outcomes if o == ("d",)) / len(outcomes)
+    p_rate = sum(1 for o in outcomes if o == ("p",)) / len(outcomes)
+    # "t" (the identical case) is governed by its own dial, left at 0.0
+    # here -- untouched even though this dial is maxed, confirming the two
+    # mechanisms are independent and an identical pair isn't double-hit by
+    # the (broader) homorganic rule it also technically satisfies.
+    assert t_rate == pytest.approx(p_rate, abs=0.03)
+    assert d_rate < p_rate
+    assert d_rate > 0
+    # The milder homorganic floor (0.4) leaves "d" less suppressed than
+    # the identical case would be at the same dial value (0.15) -- same
+    # relative comparison the plan's own design calls for.
+    assert d_rate / p_rate > 0.15
+
+
+def test_boundary_avoidance_is_a_no_op_at_word_start():
+    inventory, structure = _boundary_avoidance_fixture(), _boundary_avoidance_structure()
+    rng = random.Random(13)
+    outcomes = [
+        word_builder._build_onset(
+            rng, inventory, structure, prev_coda_final=None,
+            identical_consonant_avoidance=1.0, homorganic_boundary_avoidance=1.0,
+        )
+        for _ in range(6000)
+    ]
+    t_rate = sum(1 for o in outcomes if o == ("t",)) / len(outcomes)
+    d_rate = sum(1 for o in outcomes if o == ("d",)) / len(outcomes)
+    p_rate = sum(1 for o in outcomes if o == ("p",)) / len(outcomes)
+    assert t_rate == pytest.approx(1 / 3, abs=0.02)
+    assert d_rate == pytest.approx(1 / 3, abs=0.02)
+    assert p_rate == pytest.approx(1 / 3, abs=0.02)
+
+
 def test_choose_nucleus_draws_diphthongs_and_plain_vowels_from_one_pool_by_prevalence():
     plain = _vowel("a", 0.3)
     diphthong = _vowel("ai", 0.6, diphthong=True)

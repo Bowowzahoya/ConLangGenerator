@@ -555,6 +555,8 @@ def build_pending_word(
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
     syllable_border_strictness: float | None = None,
+    identical_consonant_avoidance: float = 0.0,
+    homorganic_boundary_avoidance: float = 0.0,
 ) -> PendingWord | LexicalEntry:
     """Build candidate forms deterministically -- everything ``propose_word``
     does short of the final pick. Returns a finished ``LexicalEntry``
@@ -709,6 +711,8 @@ def build_pending_word(
             word_accent_length_rate=word_accent_length_rate, word_accent_window=word_accent_window,
             syllable_border_strictness=syllable_border_strictness,
             prebuilt_syllables=spliced.syllables if spliced is not None else None,
+            identical_consonant_avoidance=identical_consonant_avoidance,
+            homorganic_boundary_avoidance=homorganic_boundary_avoidance,
         )
         if word not in seen:
             seen.add(word)
@@ -765,6 +769,8 @@ def propose_word(
     syllable_splice_rate: float = 0.0,
     syllable_splice_deviation_rate: float = 0.0,
     syllable_border_strictness: float | None = None,
+    identical_consonant_avoidance: float = 0.0,
+    homorganic_boundary_avoidance: float = 0.0,
 ) -> LexicalEntry:
     """Build candidate forms deterministically (``build_pending_word``),
     then pick one -- via a uniform seeded-rng pick by default
@@ -781,6 +787,8 @@ def propose_word(
         source_language_weights=source_language_weights, syllable_splice_rate=syllable_splice_rate,
         syllable_splice_deviation_rate=syllable_splice_deviation_rate,
         syllable_border_strictness=syllable_border_strictness,
+        identical_consonant_avoidance=identical_consonant_avoidance,
+        homorganic_boundary_avoidance=homorganic_boundary_avoidance,
     )
     if isinstance(pending, LexicalEntry):
         return pending

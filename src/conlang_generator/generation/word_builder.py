@@ -24,6 +24,7 @@ from conlang_generator.core.phonology import (
     Consonant,
     Manner,
     PhonemeInventory,
+    Place,
     SyllableStructure,
     Vowel,
     VowelBackness,
@@ -77,6 +78,43 @@ def _realization_weight(
     return max(weight, 0.001)
 
 
+_IDENTICAL_BOUNDARY_FLOOR = 0.15
+_HOMORGANIC_BOUNDARY_FLOOR = 0.4
+"""Neither ``TraitProfile.identical_consonant_avoidance`` nor ``homorganic_
+boundary_avoidance`` (see their own docstrings in ``core/traits.py`` for the
+real-language grounding) ever fully forbids a matching onset -- real
+languages still have such words, just less often than chance, so both keep
+a weight floor rather than a hard ban. The homorganic floor is higher (a
+milder, more narrowly-attested effect, and it's also the broader natural
+class -- every identical pair is homorganic by definition, so a lower floor
+here would double-penalize it on top of the identity floor above)."""
+
+
+def _boundary_avoidance_weight(
+    first_member: str,
+    prev_coda_final: str | None,
+    place_by_symbol: dict[str, Place],
+    identical_avoidance: float,
+    homorganic_avoidance: float,
+) -> float:
+    """Soft (never-zero) downweight for an onset candidate whose own first
+    member either repeats the previous syllable's final coda consonant
+    exactly, or merely shares its place of articulation -- see
+    ``_IDENTICAL_BOUNDARY_FLOOR``/``_HOMORGANIC_BOUNDARY_FLOOR`` above.
+    A no-op whenever there is no previous coda (word start) or neither
+    avoidance dial is active, same as every other optional weighting
+    factor in this module."""
+    if prev_coda_final is None:
+        return 1.0
+    if first_member == prev_coda_final:
+        return 1.0 - identical_avoidance * (1.0 - _IDENTICAL_BOUNDARY_FLOOR)
+    if place_by_symbol.get(first_member) is not None and place_by_symbol.get(first_member) == place_by_symbol.get(
+        prev_coda_final
+    ):
+        return 1.0 - homorganic_avoidance * (1.0 - _HOMORGANIC_BOUNDARY_FLOOR)
+    return 1.0
+
+
 def _filter_by_adjacency(items: tuple, key: Callable, is_legal: Callable[[str], bool]) -> tuple:
     """Narrows ``items`` (cluster tuples or single-consonant/vowel
     candidates) to those whose adjacency-relevant member -- extracted by
@@ -94,6 +132,8 @@ def _build_onset(
     structure: SyllableStructure,
     prev_coda_final: str | None = None,
     initial: bool = True,
+    identical_consonant_avoidance: float = 0.0,
+    homorganic_boundary_avoidance: float = 0.0,
 ) -> tuple[str, ...]:
     """``initial``: the word's first syllable (also the default, for a lone
     syllable), which the word-initial-only restriction applies to.
@@ -107,7 +147,14 @@ def _build_onset(
     independent dial, it falls directly out of each candidate's own
     weight and how many legal candidates exist at each size
     (``cluster_inventory_strictness``/``cluster_frequency_strictness``
-    are the actual controls over that set and its relative weighting)."""
+    are the actual controls over that set and its relative weighting).
+
+    ``identical_consonant_avoidance``/``homorganic_boundary_avoidance``
+    (``TraitProfile`` fields of the same name -- see their own docstrings)
+    are a further *soft* downweight on top of all of the above, never a
+    filter: a candidate whose own first member repeats, or merely shares
+    the place of articulation of, ``prev_coda_final`` is still legal, just
+    less likely -- see ``_boundary_avoidance_weight``."""
     if structure.max_onset == 0:
         return ()
     onset_multipliers = dict(structure.onset_symbol_multipliers)
@@ -147,7 +194,15 @@ def _build_onset(
         )
 
     by_symbol = {c.ipa: c.prevalence for c in inventory.consonants}
+    place_by_symbol = {c.ipa: c.place for c in inventory.consonants}
     weights = [_realization_weight(c, by_symbol, onset_multipliers, onset_cluster_multipliers) for c in candidates]
+    weights = [
+        w
+        * _boundary_avoidance_weight(
+            c[0], prev_coda_final, place_by_symbol, identical_consonant_avoidance, homorganic_boundary_avoidance
+        )
+        for c, w in zip(candidates, weights)
+    ]
     return rng.choices(candidates, weights=weights)[0]
 
 
@@ -267,6 +322,8 @@ def _build_syllable_parts(
     prev_coda_final: str | None = None,
     final: bool = True,
     initial: bool = True,
+    identical_consonant_avoidance: float = 0.0,
+    homorganic_boundary_avoidance: float = 0.0,
 ) -> tuple[tuple[str, ...], str, tuple[str, ...]]:
     """The shared core of ``build_syllable``/``build_word``: builds one
     syllable's ``(onset, nucleus, coda)``. ``prev_coda_final`` -- the
@@ -275,8 +332,12 @@ def _build_syllable_parts(
     coda-then-onset boundary restriction; ``None`` (word start, or a
     standalone single-syllable use like ``build_syllable``) skips that
     check entirely, same as every other position-dependent filter in this
-    module being a no-op when its trigger is absent."""
-    onset = _build_onset(rng, inventory, structure, prev_coda_final, initial)
+    module being a no-op when its trigger is absent. ``identical_consonant_
+    avoidance``/``homorganic_boundary_avoidance`` ride along with
+    ``prev_coda_final`` to the same place -- see ``_build_onset``."""
+    onset = _build_onset(
+        rng, inventory, structure, prev_coda_final, initial, identical_consonant_avoidance, homorganic_boundary_avoidance
+    )
     onset_final = onset[-1] if onset else None
     nucleus = _choose_nucleus(rng, inventory, structure, onset_final, harmony_class, size_bias).ipa
     coda = _build_coda(rng, inventory, structure, nucleus, final)
@@ -484,8 +545,20 @@ def build_word(
     word_accent_window: int | None = None,
     syllable_border_strictness: float | None = None,
     prebuilt_syllables: tuple[tuple[tuple[str, ...], str, tuple[str, ...]], ...] | None = None,
+    identical_consonant_avoidance: float = 0.0,
+    homorganic_boundary_avoidance: float = 0.0,
 ) -> str:
-    """``stress_pattern``/``stress_deviation_rate``/``stress_strictness``
+    """``identical_consonant_avoidance``/``homorganic_boundary_avoidance``
+    (``TraitProfile`` fields of the same name) are a soft, universal
+    word-coinage bias against an onset that repeats, or merely shares the
+    place of articulation of, the immediately preceding syllable's own
+    final coda consonant -- see their own docstrings in ``core/traits.py``
+    for the real-language grounding, and ``word_builder._build_onset``'s
+    own docstring for the mechanism. Both default to ``0.0`` (an exact
+    no-op) here so every caller that doesn't explicitly pass a resolved
+    ``TraitProfile`` value keeps today's unweighted behavior.
+
+    ``stress_pattern``/``stress_deviation_rate``/``stress_strictness``
     are the already-resolved values from whichever matched
     ``ReferenceLanguageProfile`` won (see
     ``lexicon_gen._resolve_stress_pattern``) -- this module has no
@@ -580,7 +653,7 @@ def build_word(
         for syllable_index in range(num_syllables):
             onset, nucleus, coda = _build_syllable_parts(
                 rng, inventory, structure, harmony_class, size_bias, prev_coda_final, syllable_index == num_syllables - 1,
-                syllable_index == 0,
+                syllable_index == 0, identical_consonant_avoidance, homorganic_boundary_avoidance,
             )
             syllables.append((onset, nucleus, coda))
             prev_coda_final = coda[-1] if coda else None

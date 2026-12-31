@@ -730,3 +730,57 @@ transcribed to this project's modeled phoneme set the way the existing
 curated lexicons already are) are all open questions. Scoping a concrete
 plan is the right next step before any code lands here, not something to
 decide inline while landing an unrelated feature.
+
+## 10. Universal (not per-source) soft phonotactic biases (M) -- done
+
+**Goal:** model cross-linguistic statistical *tendencies* -- real, broad, but
+soft and gradient, not one specific citable fact about one specific real
+language the way every §5 `BorderRule` is -- as `TraitProfile` dials
+consumed directly by `word_builder.build_word`, not as curated per-language
+data.
+
+**Prompted by the user asking** whether a syllable ending on a sound is less
+likely to be followed by a syllable starting with the same sound, then
+sharpening the question: does such an effect's strength vary by language,
+and are there other such *statistical* (not categorical) tendencies? Agreed
+with the user this is architecturally a dial, not a new `BorderRule`.
+
+**What landed, first pass -- two independent dials in `word_builder._build_
+onset`, both soft downweights (never hard filters, both keep a nonzero
+floor):**
+
+- `TraitProfile.identical_consonant_avoidance` (default `0.6`): downweights
+  an onset consonant identical to the immediately preceding syllable's own
+  final coda. Grounded in Cathcart, "Multiple evolutionary pressures shape
+  identical consonant avoidance in the world's languages" (PNAS 2024,
+  121(27):e2316677121) -- a large-scale phylogenetic study across 8 language
+  families finding that new word forms *without* a within-morpheme
+  identical-consonant sequence are coined 17x-35x more often than chance
+  alone predicts, in every family studied. Crucially, the same paper finds
+  this is specifically a word-*coinage* bias, not a live phonological
+  alternation (mutation/loss-rate asymmetries don't clear a neutral-model
+  baseline in most families) -- the reason this is a `word_builder` dial,
+  not a `BorderRule`. The 17x-35x range is real family-level strength
+  variation (answering "does it vary by language" -- yes, by family, by
+  about 2x, but the paper gives no finer individual-language breakdown, so
+  `0.6` is one honest global default, not a value read off the paper).
+- `TraitProfile.homorganic_boundary_avoidance` (default `0.3`): the weaker,
+  more narrowly-attested companion -- downweights an onset merely sharing
+  the preceding coda's place of articulation (`Consonant.place`) without
+  being identical to it. Grounded in Coetzee & Pater (2008), which found
+  this broader place-based OCP effect is, in some languages, actually *more*
+  robust than strict-identity avoidance -- but attested as a per-language
+  synchronic pattern in "some languages," not at Cathcart's 8-family scale
+  or with comparable effect-size numbers, hence its own lower default and
+  independent dial rather than being folded into the same number.
+
+Both default to `0.0` (exact no-op) everywhere except the three call sites
+that resolve a real `TraitProfile` (`generator.py`, `lexicon_gen.py`'s own
+`build_word` call, `translation/expansion.py`'s `coin_word` path -- the same
+three places `syllable_border_strictness` already threads through). Neither
+applies at a `translator._compound_entry` compound boundary: a separate
+strand of the dissimilation literature (e.g. Rose 2000 on Afar
+antigemination) finds this kind of avoidance weaker across morpheme
+boundaries than within one, and `_compound_entry` never calls into
+`word_builder` at all (it joins already-built components' IPA directly), so
+this is already true by construction, not something added defensively.

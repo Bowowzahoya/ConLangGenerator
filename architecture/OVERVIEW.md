@@ -11441,3 +11441,81 @@ reading code or one-off ad hoc scripts.
      in every mode. Costs a little decode performance (more short-stemmed candidates now reach the
      full generate-and-compare check) -- re-ran the dedicated decode-speed tripwire (`test_decoding_
      speed.py -m slow`) afterward and it stayed well under its own loose threshold.
+
+**Roadmap section 10: universal (not per-source) soft phonotactic biases.** Prompted by the user
+asking whether a syllable ending on a sound is less likely to be followed by a syllable starting with
+the same sound, then sharpening it: does that effect's strength vary by language, and are there other
+*statistical* (not categorical) tendencies in the same category? Agreed with the user this is a
+`TraitProfile` dial, not a new curated `BorderRule` (every pool entry in section 5 is one specific
+citable fact about one specific real language -- a universal cross-linguistic tendency doesn't fit
+that shape or that citation discipline).
+
+Research (two web searches, then a full read of Cathcart, "Multiple evolutionary pressures shape
+identical consonant avoidance in the world's languages," *PNAS* 2024, 121(27):e2316677121,
+PMC11228491) grounded two separate, independently-sourced effects:
+
+- **Identical-consonant avoidance** (Cathcart 2024): a large-scale Bayesian phylogenetic study across
+  8 language families (Austronesian, Semitic, Uralic, Dravidian, Indo-European, Sino-Tibetan, Turkic,
+  Uto-Aztecan) found that, in every family, new word forms *without* a within-morpheme sequence of
+  identical consonants separated by one vowel are coined 17x-35x more often than chance (segment-
+  inventory size) alone predicts -- the decisive, universal effect in the paper. Critically, the same
+  paper's own mutation-rate (sound-change) and loss-rate (word-death) comparisons do *not* clear a
+  neutral-model chance baseline in most of the families studied -- i.e. this is a word-*coinage* bias
+  (which new forms get created/survive), not a live synchronic phonological alternation. That
+  distinction is the whole reason this landed as a `word_builder` dial and not a `BorderRule`: a
+  `BorderRule` models a real, citable, always-fires-when-triggered alternation (voicing assimilation,
+  nucleus deletion, retroflex sandhi, vowel hiatus) and putting a coinage-bias effect there would
+  misrepresent it as evidence this project doesn't actually have. The 17x-35x range across families is
+  real evidence the effect's *strength* varies by language (answering the user's own follow-up
+  question) -- but only at the family level, by roughly a factor of 2, with no finer individual-
+  language breakdown given anywhere in the paper, so there's no basis to curate a specific per-language
+  value the way e.g. Swedish's retroflex sandhi is. One honest global default (`0.6`) is the result,
+  not a number read directly off the paper (whose own ratios are a whole-word/whole-lineage aggregate,
+  not a single onset draw's probability).
+- **Homorganic (same-place) avoidance** (Coetzee & Pater 2008): surfaced in the *first* search, before
+  the deep dive into Cathcart -- found that in some languages, the more robust OCP effect is actually a
+  dispreference for two consonants sharing the same major place of articulation (not necessarily
+  identical -- e.g. a bilabial coda into a different bilabial onset), with strict identity sometimes
+  tolerated *more* freely than that broader similarity. Per the user's own explicit request ("I'd like
+  to also include place-of-articulation variant"), this landed as a second, independently-dialed
+  mechanism rather than being folded into the identity number -- the evidence for it is qualitatively
+  different (attested as a per-language synchronic pattern in "some languages," not at Cathcart's
+  8-family phylogenetic scale, and with no comparable effect-size numbers), so it gets its own lower
+  default (`0.3`) and its own dial a user can zero out independently.
+
+A third strand (antigemination/dissimilation literature, e.g. Rose 2000 on Afar) established that both
+kinds of avoidance are weaker across a morpheme boundary than within one -- so neither dial reaches
+`translator._compound_entry`'s compound boundary. This is true by construction without any extra
+guard: `_compound_entry` never calls into `word_builder` at all (it joins already-built components'
+own IPA strings directly), so there was nothing to exclude, just something worth confirming by reading
+the actual call graph rather than assuming.
+
+**Mechanism** (`generation/word_builder.py`): `_build_onset` already received `prev_coda_final` (the
+previous syllable's own final coda consonant) for a *hard* cross-syllable boundary-legality filter
+(`SyllableStructure.is_valid_boundary`) -- the new dials are a *soft* companion layered on top of the
+existing `rng.choices` weighting, never a filter. `_boundary_avoidance_weight(first_member,
+prev_coda_final, place_by_symbol, identical_avoidance, homorganic_avoidance)` returns a multiplier:
+`1.0` (no-op) when there's no previous coda or the candidate matches neither condition; `1.0 -
+identical_avoidance * (1.0 - 0.15)` when the candidate's own first member is identical to
+`prev_coda_final`; `1.0 - homorganic_avoidance * (1.0 - 0.4)` when it merely shares `prev_coda_final`'s
+own `Consonant.place` without being identical. Both floors (`0.15`/`0.4`) keep the effect a strong-but-
+never-absolute soft preference, matching how the real literature frames it ("far less likely," never
+"impossible") -- real languages still have such words, just much less often than chance. The
+homorganic floor is deliberately higher (milder effect, and the broader natural class: every identical
+pair is homorganic by definition, so a lower floor there would double-penalize every identical pair on
+top of the identity floor it already pays). Threaded through the exact same chain `prev_coda_final`
+already follows (`_build_syllable_parts` -> `build_word`'s own syllable loop), and from there through
+the same three call sites that already resolve `TraitProfile.syllable_border_strictness`
+(`generator.py`, `lexicon_gen.py`'s `build_pending_word`, `translation/expansion.py`'s `coin_word` --
+the single most on-target site, since that's literally the new-word-birth event Cathcart's own "birth
+rate" parameter models) -- both new `TraitProfile` fields default to `0.0` everywhere else, an exact
+no-op.
+
+Tested directly in `tests/test_realization_draw.py` (equal-prevalence 3-consonant fixture isolating
+the new weighting from prevalence skew): both dials are a no-op at `0.0`; `identical_consonant_
+avoidance=1.0` downweights only the exact repeat, leaving a same-place-not-identical candidate at
+baseline; `homorganic_boundary_avoidance=1.0` downweights the same-place-not-identical candidate
+without touching the identical one (confirming the two mechanisms are independent and an identical
+pair isn't double-hit by the broader rule it also technically satisfies), and its milder floor leaves
+it less suppressed than the identical case would be at the same dial value; both are a no-op at word
+start (`prev_coda_final=None`) regardless of either dial.

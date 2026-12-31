@@ -752,6 +752,57 @@ class TraitProfile(BaseModel, frozen=True):
     resulting count is itself random. An explicit value pins the count
     instead (weighted sample without replacement over the same pool,
     clamped to the pool's actual size when asked for more than exists)."""
+    identical_consonant_avoidance: float = Field(default=0.6, ge=0.0, le=1.0)
+    """A universal (not per-source) word-*coinage* bias, deliberately not a
+    curated ``BorderRule`` (see ``core/phonology.py``) -- it isn't a live
+    phonological alternation, it's a soft skew in which brand-new word forms
+    get coined at all. Consulted by ``generation/word_builder.py``'s
+    ``_build_onset`` (via ``build_word``) to downweight -- never forbid -- an
+    onset consonant identical to the immediately preceding syllable's own
+    final coda consonant, every time a word's syllables are built from
+    scratch (ordinary lexicon generation *and* ``translation/expansion.py``'s
+    ``coin_word``, the real new-word-birth event this models). Real
+    cross-linguistic grounding: Cathcart, "Multiple evolutionary pressures
+    shape identical consonant avoidance in the world's languages" (PNAS
+    2024, 121(27):e2316677121) -- a large-scale phylogenetic study across 8
+    language families (Austronesian, Semitic, Uralic, Dravidian, Indo-
+    European, Sino-Tibetan, Turkic, Uto-Aztecan) found that, in every family,
+    new word forms *without* a within-morpheme sequence of identical
+    consonants separated by one vowel are coined 17x-35x more often than
+    chance (segment-inventory size) alone would predict -- and found this is
+    specifically a *coinage* effect, not a live sound-change process (the
+    paper's own mutation-rate and loss-rate comparisons don't exceed chance
+    in most of the families studied, which is why this isn't a ``BorderRule``
+    instead). The 17x-35x range is real evidence that strength varies
+    somewhat by language family, but the paper gives no finer (individual-
+    language) breakdown, so ``0.6`` is one honest global default, not a
+    number read directly off the paper (its own ratios are a whole-word,
+    whole-lineage aggregate, not a single onset draw's probability) --
+    ``0.0`` is an exact no-op, today's existing unweighted behavior. Applies
+    only within single-root word generation, never at
+    ``translator._compound_entry``'s cross-morpheme compound boundary: a
+    separate strand of the dissimilation literature (e.g. Rose 2000 on Afar
+    antigemination) finds this kind of avoidance is weaker across morpheme
+    boundaries than within one, so extending it there would overstate the
+    effect. See ``homorganic_boundary_avoidance`` below for the related but
+    separately-sourced same-place-of-articulation effect."""
+    homorganic_boundary_avoidance: float = Field(default=0.3, ge=0.0, le=1.0)
+    """The weaker, more narrowly-attested companion to
+    ``identical_consonant_avoidance`` above: a downweight on an onset
+    consonant that merely shares the preceding syllable's final coda
+    consonant's own ``Consonant.place`` (see ``core/phonology.py``) without
+    being identical to it (e.g. a bilabial coda into a different bilabial
+    onset -- /p/ then /b/, not just /p/ then /p/). Grounded in Coetzee &
+    Pater (2008)'s finding that, in some languages, this broader place-based
+    OCP effect is actually *more* robust than strict-identity avoidance --
+    but it's attested as a per-language synchronic pattern in "some
+    languages," not shown at ``identical_consonant_avoidance``'s 8-family
+    phylogenetic scale or with comparable effect-size numbers, hence its own
+    lower default and its own independent dial rather than being folded into
+    that one value -- a user who only trusts the identity result can set
+    this one to ``0.0`` on its own. Same wiring, same compound-boundary
+    exclusion, and the same ``0.0``-is-a-no-op convention as
+    ``identical_consonant_avoidance`` above."""
     salient_vocabulary_domains: tuple[str, ...] = ()
     """Subsistence/culture-driven vocabulary domains (e.g. "seafaring",
     "herding"). Folded into word-coining prompts via ``coining_context``

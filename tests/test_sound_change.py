@@ -1295,11 +1295,15 @@ def test_a_reformed_symbol_still_changes_a_word_whose_own_sound_never_moved():
     # border_rules` now filters a candidate rule out if its own written
     # symbols aren't in this run's own resulting phoneme inventory -- see
     # architecture/OVERVIEW.md's entry) -- either change alone would
-    # shift this seed's own downstream draws. In all cases
-    # `_base_language`'s own seed=16 stays fixed, this is `evolve_
-    # language`'s own seed.)
+    # shift this seed's own downstream draws. Re-found again, seed=10 ->
+    # 0, after roadmap section 10's identical-consonant/homorganic-
+    # boundary avoidance dials defaulted on (nonzero) for every
+    # `TraitProfile()`, including this test's own default, reweighting
+    # `word_builder._build_onset`'s draws during evolution's own
+    # replacement/borrowing coinage. In all cases `_base_language`'s own
+    # seed=16 stays fixed, this is `evolve_language`'s own seed.)
     base = _base_language()
-    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=10)
+    evolved = evolve_language("Evolved", base, 20, TraitProfile(), seed=0)
     touched = [
         (old, new)
         for old, new in zip(base.lexicon.entries, evolved.lexicon.entries)

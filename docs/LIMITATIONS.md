@@ -69,6 +69,20 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
   fact turned out to be partly syntax-conditioned, not a clean
   phonological rule; Mongolian/Khmer/Nama/Quechua likewise) -- not
   ported.
+- **`TraitProfile.identical_consonant_avoidance`/`homorganic_boundary_
+  avoidance` (roadmap section 10) are both one single global default for
+  every generated language, not per-language-curated like the `BorderRule`
+  pool above.** The real-world grounding (Cathcart 2024 PNAS for identity;
+  Coetzee & Pater 2008 for place) only documents strength variation at the
+  language-*family* level (a roughly 2x spread across 8 families for the
+  identity effect) or as "present in some languages" (the place effect,
+  with no comparable effect-size data at all) -- neither source supports
+  curating a specific value per individual language the way e.g. Swedish's
+  retroflex sandhi is curated, so this project doesn't pretend to. Both
+  dials also apply only within single-root word generation
+  (`word_builder.build_word`): they never reach a compound boundary
+  (`translator._compound_entry`), consistent with the literature finding
+  this kind of avoidance weaker across morpheme boundaries than within one.
 - **Serbo-Croatian pitch accent is the least reliable data in the project**
   (233 words from hand recall). Expect real per-word errors.
 - **The diacritic romanization style spells `ts`/`tɕ` (and voiced `dz`/
