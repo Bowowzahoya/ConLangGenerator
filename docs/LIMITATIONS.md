@@ -109,6 +109,21 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
   a copied word are invented affixes, not the source language's own.
 - **Tibetan, Navajo and Zulu/Xhosa are written toneless** although their
   profiles are tonal.
+- **Korean, Latin and Mongolian carry a second, much larger tier of
+  mining-only entries** (roadmap §9) keyed by the word's own real spelling
+  rather than a core-vocabulary gloss, never used by word selection or
+  translation -- only by frequency-mining code. These were transcribed by a
+  small deterministic script per language, not reviewed word-by-word by a
+  linguist (the same "best-effort" standard as the rest of this file, at a
+  much larger scale). Known gaps: no vowel reduction/harmony for Mongolian;
+  no h-aspiration-merge, liaison, or palatalization for Korean; and Latin's
+  stress placement for an open penult is only as good as a short hard-coded
+  list of long-vowel endings, since no macron data exists at this scale --
+  some open-penult-long-vowel words will get antepenult stress when the
+  real word is actually penult-stressed. Mongolian's corpus (1872 entries)
+  rests on a single source (the Mongolian Wordnet) found only while this
+  work was underway, rather than the dedicated per-language frequency lists
+  Korean and Latin (2044 entries each) draw on.
 - **The systematic deviation shift is a flat, unconditioned per-symbol table**, not a context-sensitive
   sound law (unlike, say, palatalization's own front-vowel conditioning elsewhere in this project) --
   a given sound either always shifts or never does, regardless of its position or neighbors. Targets

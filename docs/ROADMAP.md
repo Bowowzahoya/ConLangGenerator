@@ -17,6 +17,17 @@ things deliberately not done belong in `LIMITATIONS.md`; current implemented
 state is `architecture/OVERVIEW.md`. Effort tags reuse `DEFERRED.md`'s scale:
 **S** = an hour or two, **M** = a session, **L** = a multi-session feature.
 
+**Status (Dec 2026): everything below is explicitly optional/for-the-future,
+not queued next.** The active item is the web UI's per-sound/cluster
+provenance display (which matched source language, or "own", each sound or
+cluster in a word traces to -- see `architecture/OVERVIEW.md`'s own entry),
+not anything in this file. Sections 3, 4, and 8 were already their own
+"deferred"/"not committed" placeholders; §6's remainder already moved to
+`DEFERRED.md`; §9's own remaining ~49-profile tail (every real-word corpus
+beyond Korean/Latin/Mongolian) is now explicitly low-priority too. Each
+section's own status text below is left as-is -- this is a top-level framing
+note, not a rewrite of any one entry.
+
 ---
 
 ## Design principles (apply to every section below)
@@ -697,7 +708,7 @@ generation pipeline than a feature add. Revisit after §1-§7 land: the new
 tag/strictness plumbing they introduce may make the inversion considerably
 cheaper to retrofit than scoping it cold today.
 
-## 9. Richer real-word corpora for mining (data sourcing, not yet scoped)
+## 9. Richer real-word corpora for mining -- done for Korean, Latin, Mongolian; open for the rest
 
 **Goal:** grow each curated reference profile's own `generation.reference_
 languages.real_lexicon.real_words(name)` corpus toward roughly 2000 words
@@ -721,15 +732,39 @@ confirmed that even the healthier 400-494-word profiles are, in the user's
 judgment, thinner than wanted for this kind of mining long-term, not just
 the obvious thin-tail outliers.
 
-**Why not scoped yet:** this is real sourcing/research work, not a code
-change against data already in the repo -- per-language source discovery
-(which real corpora exist, in what format, for which of the 53 profiles),
-licensing (many word-list/corpus sources carry their own terms), and format
-normalization (into this project's own `lexicons/<name>.yaml` shape,
-transcribed to this project's modeled phoneme set the way the existing
-curated lexicons already are) are all open questions. Scoping a concrete
-plan is the right next step before any code lands here, not something to
-decide inline while landing an unrelated feature.
+**What landed, first pass -- Korean, Latin, and Mongolian**, at the user's
+request, each grown well past the ALL_MEANINGS ceiling by mining a real,
+licensed word list and transcribing it with a small deterministic rule-based
+converter (not by hand at this scale), every output validated against the
+exact `ipa_tokenizer.tokenize` round-trip the test suite uses before being
+accepted:
+
+- **Korean**: 1550 new entries (494 -> 2044 total), from Wiktionary's
+  "Korean 5800" list (the National Institute of Korean Language's Basic
+  Korean Vocabulary List), via a Hangul-decomposition transcriber (standard
+  Unicode syllable-block -> onset/nucleus/coda jamo, 7-way coda
+  neutralization, post-obstruent tensification, the same tense-consonant
+  simplifications the original 494 entries already use).
+- **Latin**: 1550 new entries (494 -> 2044 total), from Kyle P. Johnson's
+  "10,000 most common Latin words" list (MIT licence), via a classical-
+  Latin letter-to-sound transcriber (consonantal u/i -> w/j, qu -> kw,
+  doubled consonant -> the matching modeled geminate, etc.) plus the
+  classical penultimate-weight stress rule; macron data isn't available at
+  this scale, so vowel length (and therefore stress, for an open penult) is
+  approximated from syllable structure and a short list of well-known
+  long-vowel endings -- a documented, bounded limitation, not a bug.
+- **Mongolian**: 1550 new entries (322 -> 1872 total) -- better than this
+  section originally expected, since no dedicated frequency list was known
+  to exist for Mongolian when this was scoped; the Mongolian Wordnet
+  (`num-milab/monwn` on GitHub, CC BY 4.0) turned up during the build and
+  gave a real, licensed, large enough word list after all, via a Cyrillic
+  letter-to-sound transcriber in the same spirit as the other two.
+
+Each language's new entries are keyed by the word's own real spelling
+rather than an ALL_MEANINGS gloss (see `real_lexicon.py`'s module
+docstring and `architecture/OVERVIEW.md` for the full method, source, and
+licensing detail per language). The remaining 50 profiles are still at
+their original ceiling -- this section stays open for them.
 
 ## 10. Universal (not per-source) soft phonotactic biases (M) -- done
 

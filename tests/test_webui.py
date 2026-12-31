@@ -69,6 +69,31 @@ def test_lexicon_entries_report_their_own_compound_or_derived_word_formation(cli
     assert water["compound_of"] is None and water["derived_from"] is None
 
 
+def test_lexicon_entries_report_per_sound_and_romanization_provenance(client):
+    body = client.post(
+        "/api/generate",
+        json={
+            "prompt": "p", "name": "Provenanceweb", "seed": 1, "llm": "fake",
+            "source_languages": [{"name": "Korean", "weight": 0.6}, {"name": "Latin", "weight": 0.4}],
+            "strictness": 0.8,
+            "vocabulary_size": 20,
+        },
+    ).json()
+    entry = body["lexicon"][0]
+    assert "sound_provenance" in entry and "romanization_provenance" in entry
+    segments = entry["sound_provenance"]
+    assert segments and all({"text", "sources"} <= s.keys() for s in segments)
+    assert "".join(s["text"] for s in segments) == entry["ipa"]
+    # At least one real sound (not just a structural stress/accent mark)
+    # traces to a concrete source -- the detailed per-case logic (cluster
+    # vs. symbol, multi-source, "own" fallback) is covered in
+    # tests/test_sound_provenance.py; this only confirms the API wires it
+    # through at all.
+    assert any(s["sources"] for s in segments)
+    rom = entry["romanization_provenance"]
+    assert "segments" in rom and "approximate" in rom
+
+
 def test_generate_pregenerates_audio_when_requested(client):
     response = client.post(
         "/api/generate",

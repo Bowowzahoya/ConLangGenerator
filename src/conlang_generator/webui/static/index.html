@@ -135,6 +135,18 @@
   th { color: var(--muted); font-weight: 600; }
   .ipa { font-family: var(--mono); color: var(--muted); }
   .lexicon-wrap { max-height: 420px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  /* Per-sound/cluster provenance (`sound_provenance`/`romanization_provenance`): one
+     underline color per matched source language, stable across the whole table via
+     --provenance-legend's CSS custom properties (set once per render in provenanceLegend
+     below); "own" (attested by none of them) is always the neutral --muted grey, and a
+     segment attested by more than one matched source gets a dashed --accent underline
+     instead of trying to blend multiple colors into one. Underline, not background fill,
+     so text stays legible in both themes without a second set of contrast-checked colors. */
+  .prov-seg { border-bottom: 2px solid transparent; padding-bottom: 1px; cursor: help; }
+  .prov-own { border-bottom-color: var(--muted); }
+  .prov-multi { border-bottom-style: dashed; border-bottom-color: var(--accent); }
+  .provenance-legend { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 10px; }
+  .provenance-legend .prov-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .translate-output { font-size: 17px; margin: 6px 0; }
   .translate-ipa { font-family: var(--mono); color: var(--muted); }
   .gloss-token {
@@ -2378,6 +2390,7 @@ function renderLanguageSummary(container, summary) {
       <h2>Lexicon (${summary.lexicon.length} words)
         <span class="ipa" style="font-weight:normal;">-- &#128266; plays, &#9998; edits, the Translate tab's own chosen backend</span>
       </h2>
+      ${provenanceLegend(summary.traits.source_languages)}
       <div class="row" style="align-items:flex-end;">
         <div>
           <label for="lexicon-search" style="margin:0 0 4px;">Search</label>
@@ -2392,7 +2405,7 @@ function renderLanguageSummary(container, summary) {
         <table>
           <thead><tr><th></th><th>gloss</th><th>pos</th><th>word</th><th>IPA</th>${summary.script ? "<th>script</th>" : ""}<th></th></tr></thead>
           <tbody id="lexicon-tbody">
-            ${summary.lexicon.map(e => renderLexiconRow(e, summary.slug, !!summary.script, lexiconGlossSet)).join("")}
+            ${summary.lexicon.map(e => renderLexiconRow(e, summary.slug, !!summary.script, lexiconGlossSet, summary.traits.source_languages)).join("")}
           </tbody>
         </table>
       </div>
@@ -2404,21 +2417,76 @@ function renderLanguageSummary(container, summary) {
   $("export-generated-btn").onclick = () => downloadLanguageExport(summary.slug);
 }
 
+// --- per-sound/cluster provenance (`sound_provenance`/`romanization_provenance`):
+// which matched source language (or "own") each sound/cluster in a *coined* word
+// traces to -- a different, narrower concept from the "real" badge above (whole-word
+// real-word borrowing). One underline color per source, keyed by its index in this
+// language's own `traits.source_languages` so the same name always gets the same
+// color across the whole table; "own" is always the neutral grey `.prov-own`, and a
+// segment attested by more than one matched source gets the dashed `.prov-multi`
+// instead of trying to blend colors. Only rendered at all when this language actually
+// has matched source languages -- with none, every segment would just say "own",
+// which isn't worth the visual noise. ---
+const PROVENANCE_PALETTE = ["#4e79a7", "#e15759", "#59a14f", "#b07aa1", "#d9a441", "#4fa8a8"];
+
+function provenanceColor(sourceName, sourceLanguages) {
+  const idx = sourceLanguages.indexOf(sourceName);
+  return PROVENANCE_PALETTE[(idx >= 0 ? idx : 0) % PROVENANCE_PALETTE.length];
+}
+
+function renderProvenanceSegments(segments, sourceLanguages) {
+  if (!segments || !sourceLanguages || !sourceLanguages.length) return null;
+  return segments.map(seg => {
+    if (!seg.sources || !seg.sources.length) return seg.text;
+    if (seg.sources.length > 1) {
+      return `<span class="prov-seg prov-multi" title="${escapeAttr(seg.sources.join(", "))}">${seg.text}</span>`;
+    }
+    if (seg.sources[0] === "own") {
+      return `<span class="prov-seg prov-own" title="own (not attested by a matched source language)">${seg.text}</span>`;
+    }
+    const color = provenanceColor(seg.sources[0], sourceLanguages);
+    return `<span class="prov-seg" style="border-bottom-color:${color}" title="${escapeAttr(seg.sources[0])}">${seg.text}</span>`;
+  }).join("");
+}
+
+function provenanceLegend(sourceLanguages) {
+  if (!sourceLanguages || !sourceLanguages.length) return "";
+  const swatch = (color) => `<span class="prov-swatch" style="background:${color}"></span>`;
+  const entries = sourceLanguages.map((name, i) => `<span>${swatch(PROVENANCE_PALETTE[i % PROVENANCE_PALETTE.length])}${escapeAttr(name)}</span>`);
+  entries.push(`<span>${swatch("var(--muted)")}own</span>`);
+  entries.push(`<span>(dashed underline = more than one source)</span>`);
+  return `<div class="provenance-legend">${entries.join("")}</div>`;
+}
+
 // --- lexicon table: one rendered <tr> per entry, reused for both the
 // normal display and (via startEditingRow below) restoring a row after
 // an edit is cancelled. `data-search`/`data-gloss` carry what the filter
 // and the edit/save handlers need without a second lookup structure. ---
-function renderLexiconRow(e, slug, hasScript, glossSet) {
+function renderLexiconRow(e, slug, hasScript, glossSet, sourceLanguages) {
   const langSlug = slug !== undefined ? slug : (currentSummary ? currentSummary.slug : "");
   const showScript = hasScript !== undefined ? hasScript : !!(currentSummary && currentSummary.script);
   const words = glossSet !== undefined ? glossSet : (currentSummary ? new Set(currentSummary.lexicon.map(x => x.gloss)) : new Set());
+  if (sourceLanguages === undefined) sourceLanguages = currentSummary ? currentSummary.traits.source_languages : [];
+  // `romanization_provenance` is a best-effort reconstruction (each sound spelled in
+  // isolation, see the backend's own module docstring) -- never substituted in place
+  // of this word's real, authoritative spelling when it doesn't actually reproduce it;
+  // an "≈" marker discloses that the breakdown exists but isn't shown for this word,
+  // rather than silently rendering a spelling that might not match `e.romanization`.
+  const romanizationBreakdown = e.romanization_provenance && !e.romanization_provenance.approximate
+    ? renderProvenanceSegments(e.romanization_provenance.segments, sourceLanguages)
+    : null;
+  const romanizationDisplay = romanizationBreakdown
+    || e.romanization + (e.romanization_provenance && e.romanization_provenance.approximate
+      ? ` <span class="ipa" title="Per-sound spelling breakdown unavailable: this word's own spelling depends on cross-sound context that breaks down when sounds are spelled in isolation.">\u2248</span>`
+      : "");
+  const ipaDisplay = renderProvenanceSegments(e.sound_provenance, sourceLanguages) || e.ipa;
   const search = `${e.gloss} ${e.pos} ${e.romanization} ${e.ipa} ${e.provenance || ""}`.toLowerCase();
   return `<tr data-gloss="${e.gloss}" data-search="${search}">
     <td><button type="button" class="word-play-btn" data-ipa="${e.spoken_ipa}" title="Play pronunciation">&#128266;</button><button type="button" class="sound-guide-btn" data-slug="${escapeAttr(langSlug)}" data-ipa="${escapeAttr(e.spoken_ipa)}" title="How to pronounce each sound">&#128270;</button></td>
     <td>${e.gloss}${formationBadge(e, words)}</td>
     <td>${e.pos}</td>
-    <td class="lex-romanization">${e.romanization}${e.provenance ? ` <span class="badge" title="${e.provenance}">real</span>` : ""}</td>
-    <td class="ipa lex-ipa">/${e.ipa}/</td>
+    <td class="lex-romanization">${romanizationDisplay}${e.provenance ? ` <span class="badge" title="${e.provenance}">real</span>` : ""}</td>
+    <td class="ipa lex-ipa">/${ipaDisplay}/</td>
     ${showScript ? `<td class="lex-script" style="font-family:'ConlangScript-${escapeAttr(langSlug)}'; font-size:18px;">${e.script_text || ""}</td>` : ""}
     <td><button type="button" class="word-edit-btn" title="Edit this word">&#9998;</button></td>
   </tr>`;

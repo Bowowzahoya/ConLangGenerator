@@ -60,8 +60,14 @@ def _is_vowel(symbol: str) -> bool:
 # own mora. Serbo-Croatian (and Slavic generally): no phonemic diphthongs (pauk "spider" is
 # pa-uk, two syllables, not one; found the same way the Japanese bug was -- scanning the
 # lexicon for a vowel + _HIGH_OFFGLIDES sequence and checking whether real pronunciation
-# actually fuses it).
-_NO_DIPHTHONG_LANGUAGES = frozenset({"Japanese", "Serbo-Croatian", "Polish", "Russian", "Swahili", "Nahuatl"})
+# actually fuses it). Latin: its own real diphthongs (ae/oe/au, rarely ui) are already
+# pre-fused into their own atomic vowel symbols elsewhere in this profile's transcription
+# (`ai`/`ɔi`/`au`), so any separately-tokenized vowel + high-offglide sequence left over is
+# always genuine hiatus -- "deus"/"meus"/"eius"-type genitives, "dein(de)" (a real contraction
+# of "de inde") are all real disyllables, found the same way (roadmap section 9's larger
+# corpus surfaced "eum" wrongly stress-marked as a monosyllable; a scan of the whole corpus for
+# this pattern turned up 26 more genuine hiatus words the generic rule was silently mis-fusing).
+_NO_DIPHTHONG_LANGUAGES = frozenset({"Japanese", "Serbo-Croatian", "Polish", "Russian", "Swahili", "Nahuatl", "Latin"})
 
 
 def _pairs(name: str) -> frozenset[str] | None:

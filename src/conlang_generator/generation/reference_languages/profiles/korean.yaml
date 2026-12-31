@@ -1,18 +1,22 @@
 name: Korean
-consonants: [p, "pʰ", "pʼ", t, "tʰ", "tʼ", k, "kʰ", "kʼ", "tʃ", s, h, m, n, "ŋ", l, j, w, "tʃʰ", "tʃʼ"]
-vowels: [i, e, "ɛ", a, "ɔ", o, u, "ɯ"]
+consonants: [p, "pʰ", "pʼ", t, "tʰ", "tʼ", k, "kʰ", "kʼ", "tʃ", s, h, m, n, "ŋ", l, j, w, "ɰ", "tʃʰ", "tʃʼ"]
+vowels: [i, e, "ɛ", a, "ɔ", o, u, "ɯ", "ø"]
+# ø (ㅚ, a real Standard Korean monophthong) and ɰ (the onglide of ㅢ,
+# romanized "ui") -- missing from this profile's original build; added
+# when roadmap section 9's much larger real corpus made the gap
+# impossible to miss (52 of the new entries use one or the other).
 coda_profile: unrestricted
 max_onset: 2
 max_coda: 1  # see the seven-consonant-rule comment below -- real Korean has no tautosyllabic coda clusters at all
 tonal: false
 orthography_category: digraph-style
 restricted_onset_consonants: ["ŋ"]  # real Korean /ŋ/ (ㅇ) is a null/zero marker word-initially, never a real onset -- only ever realized as /ŋ/ in coda position
-restricted_coda_consonants: ["pʰ", "pʼ", "tʰ", "tʼ", "kʰ", "kʼ", "tʃ", s, h, j, w, "tʃʰ", "tʃʼ"]
+restricted_coda_consonants: ["pʰ", "pʼ", "tʰ", "tʼ", "kʰ", "kʼ", "tʃ", s, h, j, w, "ɰ", "tʃʰ", "tʃʼ"]
 # Real Korean coda neutralization collapses the aspirated/tense stop
 # series and /tʃ, s, h/ down to their plain unreleased counterpart (옷
 # ot "clothes" surfaces coda as [t] not [s]; 꽃 kkot "flower" as [t] not
-# [tʃʰ]) -- the well-known "seven-consonant rule." /j, w/ don't function
-# as codas at all (they form diphthong nuclei instead, not a coda
+# [tʃʰ]) -- the well-known "seven-consonant rule." /j, w, ɰ/ don't function
+# as codas at all (they form diphthong/onglide nuclei instead, not a coda
 # consonant). This leaves exactly the real 7-consonant surface coda
 # inventory legal: p, t, k, m, n, ŋ, l. No attested_onset_clusters/coda_clusters
 # -- max_onset: 1 and max_coda: 1 above are both accurate (no tautosyllabic
@@ -127,11 +131,11 @@ onset_frequency_tiers:
   very_common: [k, t, s, n, m, h]
   common: [p, "tʃ", l, j, w, "kʰ"]
   uncommon: ["pʰ", "tʰ", "kʼ", "tʼ", "tʃʰ"]
-  rare: ["pʼ", "tʃʼ"]  # /ŋ/, this position's only other candidate, is excluded from onset entirely (see restricted_onset_consonants above) -- nothing legal left for that slot
+  rare: ["pʼ", "tʃʼ", "ɰ"]  # /ŋ/, this position's only other candidate, is excluded from onset entirely (see restricted_onset_consonants above) -- nothing legal left for that slot. ɰ only ever precedes "i" (ㅢ's onglide), a much narrower distribution than j/w, hence "rare" alongside the other low-frequency onsets
 nucleus_frequency_tiers:
   very_common: [a, i]
   common: [o, u, "ɔ"]
-  uncommon: [e, "ɯ"]
+  uncommon: [e, "ɯ", "ø"]
   rare: ["ɛ"]
 coda_frequency_tiers:
   # Only the real 7-consonant surface coda inventory (see

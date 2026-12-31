@@ -1,6 +1,11 @@
 name: Latin
 aliases: [classical latin, lingua latina]
-consonants: [p, b, t, d, k, g, f, s, h, m, n, l, r, j, w, "kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː"]
+consonants: [p, b, t, d, k, g, f, s, h, m, n, "ŋ", l, r, j, w, "kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː", "dː"]
+# ŋ -- the real, well-attested (Allen, "Vox Latina") allophone of n before
+# a velar stop (magnus, ignis, signum) -- and dː, a real but rare geminate
+# (e.g. ad + duco) -- were both missing from this profile's original
+# build; added when roadmap section 9's much larger real corpus made the
+# gap impossible to miss.
 vowels: [a, e, i, o, u, "aː", "eː", "iː", "oː", "uː", ai, "ɔi", au]
 # Real Classical Latin has no phonemic /x/ at all -- the letter "x" spells
 # the real consonant sequence /ks/ (see restricted_coda_consonants and
@@ -21,9 +26,9 @@ word_classes:
   - {name: "2nd declension (masculine)", pos: noun, suffix: [u, s], prevalence: 0.40}
   - {name: "2nd declension (neuter)", pos: noun, suffix: [u, m], prevalence: 0.25}
 word_class_deviation_rate: 0.25  # illustrative -- this profile models only 2 of Latin's real 5 declensions, so a real 3rd/4th/5th-declension noun (or a genuine irregular like domus) shows up here as an "irregular exception" relative to the simplified 2-declension model
-restricted_onset_consonants: []  # real Latin gemination is a medial/intervocalic phenomenon (real "vacca", "annus") -- a word never starts with a geminate; this project has no ambisyllabic modeling, so the coda-position half of a real geminate is what stays legal in coda
-restricted_initial_consonants: ["kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː"]  # geminates never open a word (medial only), but may open a later syllable
-restricted_coda_consonants: [h, j, w]  # real Latin: h is onset-only; the glides (spelled i/u when consonantal) don't independently close a syllable -- their vocalic counterparts already model Latin's real diphthongs (ae/oe/au) as their own atomic symbols
+restricted_onset_consonants: ["ŋ"]  # real Latin gemination is a medial/intervocalic phenomenon (real "vacca", "annus") -- a word never starts with a geminate; this project has no ambisyllabic modeling, so the coda-position half of a real geminate is what stays legal in coda. ŋ is purely a conditioned allophone of n before a velar stop (magnus, ignis), never an independently contrastive onset
+restricted_initial_consonants: ["kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː", "dː"]  # geminates never open a word (medial only), but may open a later syllable
+restricted_coda_consonants: [h, j, w]  # real Latin: h is onset-only; the glides (spelled i/u when consonantal) don't independently close a syllable -- their vocalic counterparts already model Latin's real diphthongs (ae/oe/au) as their own atomic symbols. ŋ *is* legal in coda (magnus's first syllable), unlike Korean's own onset-vs-coda-restricted /ŋ/ -- it's only onset that's off limits here
 attested_onset_clusters:
   # Real, common Latin initial clusters -- illustrative, not exhaustive.
   - [t, r]   # "trans"
@@ -81,7 +86,7 @@ onset_frequency_tiers:
   very_common: [t, k, s, m, n]
   common: [p, b, d, g, l, r]
   uncommon: [f, h, j]
-  rare: [w, "kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː"]
+  rare: [w, "kː", "tː", "pː", "sː", "nː", "lː", "rː", "fː", "mː", "dː"]
 nucleus_frequency_tiers:
   very_common: [a, i]
   common: [u, e, o]
@@ -90,8 +95,8 @@ nucleus_frequency_tiers:
 coda_frequency_tiers:
   very_common: [t, s, n, m]
   common: [r, l, k, d]
-  uncommon: [p, b, g, f, "kː", "tː"]
-  rare: ["pː", "sː", "nː", "lː", "rː", "fː", "mː"]
+  uncommon: [p, b, g, f, "ŋ", "kː", "tː"]
+  rare: ["pː", "sː", "nː", "lː", "rː", "fː", "mː", "dː"]
 
 # --- Grammar-level typology (source_language bias in grammar_gen.py) ---
 real_word_order: SOV                 # the standard citation order for Classical Latin, despite its own famously free surface order (case marking, not position, carries most grammatical relations)

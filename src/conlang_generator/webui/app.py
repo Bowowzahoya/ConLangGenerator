@@ -62,6 +62,10 @@ from conlang_generator.generation.reference_languages import (
     match_profiles_weighted,
     real_lexicon,
 )
+from conlang_generator.generation.reference_languages.sound_provenance import (
+    word_romanization_provenance,
+    word_sound_provenance,
+)
 from conlang_generator.generation.romanization_gen import ORTHOGRAPHY_STYLE_NAMES
 from conlang_generator.generation.seed_examples import (
     CELL_POS,
@@ -191,6 +195,12 @@ def _language_summary(language: Language) -> dict:
     nonzero traits" restraint."""
     grammar = language.grammar
     traits = language.spec.traits
+    # Cheap to re-derive per request (small tuples, no generation work) --
+    # the same resolution `generate_language` itself did, reused here so
+    # each lexicon entry's `sound_provenance` attributes against exactly
+    # the source languages (and weights) this language was actually
+    # generated from.
+    matched_source_profiles = match_profiles_weighted(traits.source_languages, traits.source_language_weights)
     nonzero_traits = {
         field: value
         for field, value in traits.model_dump().items()
@@ -282,38 +292,52 @@ def _language_summary(language: Language) -> dict:
         # see `core/lexicon.py`'s own `RealWordOrigin` docstring.
         "real_words": sum(1 for e in language.lexicon.entries if e.real_word is not None),
         "lexicon": [
-            {
-                "gloss": entry.primary_gloss,
-                "pos": entry.pos.value,
-                "romanization": entry.romanization,
-                "ipa": entry.ipa,
-                # Real citation-form sandhi (Mandarin's own third-tone
-                # rule, real Meeussen's Rule, etc.) can fire *within* a
-                # single multi-syllable word's own tone sequence -- each
-                # word is its own isolated one-word "utterance" here
-                # (never batched across the whole lexicon, which would
-                # wrongly apply cross-word sandhi between unrelated
-                # dictionary entries that just happen to sit next to
-                # each other in this list), so a per-row "play" button
-                # hears the same real spoken form `cli/main.py`'s own
-                # `pronounce` command already produces for this word.
-                "spoken_ipa": apply_sandhi([entry.ipa], language.tone_system, [entry.primary_gloss])[0],
-                "provenance": (
-                    f"real {entry.real_word.language}: {entry.real_word.form} [{entry.real_word.ipa}]"
-                    if entry.real_word is not None
-                    else None
-                ),
-                "script_text": script_render.render_word(language.script, entry.ipa) if language.script else None,
-                # Word-formation cross-reference (`compound_likelihood`'s own mechanism, see
-                # `generation.derivation_gen`) -- `compound_of`/`derived_from` give the frontend a
-                # structured link to render as a clickable chip; `notes` (already free-text, already
-                # surfaced on the Translate tab's own gloss tooltip) explains *how* (which rule).
-                "compound_of": list(entry.compound_of) if entry.compound_of else None,
-                "derived_from": entry.derived_from,
-                "notes": entry.notes or None,
-            }
+            _lexicon_entry_summary(entry, language, matched_source_profiles)
             for entry in sorted(language.lexicon.entries, key=lambda e: e.primary_gloss)
         ],
+    }
+
+
+def _lexicon_entry_summary(entry, language: Language, matched_source_profiles) -> dict:
+    sound_provenance_segments = word_sound_provenance(entry.ipa, matched_source_profiles)
+    return {
+        "gloss": entry.primary_gloss,
+        "pos": entry.pos.value,
+        "romanization": entry.romanization,
+        "ipa": entry.ipa,
+        # Which matched source language (or "own", attested by none of
+        # them) each sound/cluster in this *coined* word traces to -- a
+        # different, narrower concept from `provenance` below (whole-word
+        # real-word borrowing). See `generation.reference_languages.
+        # sound_provenance`'s own module docstring.
+        "sound_provenance": sound_provenance_segments,
+        "romanization_provenance": word_romanization_provenance(
+            sound_provenance_segments, language.romanization, entry.romanization
+        ),
+        # Real citation-form sandhi (Mandarin's own third-tone
+        # rule, real Meeussen's Rule, etc.) can fire *within* a
+        # single multi-syllable word's own tone sequence -- each
+        # word is its own isolated one-word "utterance" here
+        # (never batched across the whole lexicon, which would
+        # wrongly apply cross-word sandhi between unrelated
+        # dictionary entries that just happen to sit next to
+        # each other in this list), so a per-row "play" button
+        # hears the same real spoken form `cli/main.py`'s own
+        # `pronounce` command already produces for this word.
+        "spoken_ipa": apply_sandhi([entry.ipa], language.tone_system, [entry.primary_gloss])[0],
+        "provenance": (
+            f"real {entry.real_word.language}: {entry.real_word.form} [{entry.real_word.ipa}]"
+            if entry.real_word is not None
+            else None
+        ),
+        "script_text": script_render.render_word(language.script, entry.ipa) if language.script else None,
+        # Word-formation cross-reference (`compound_likelihood`'s own mechanism, see
+        # `generation.derivation_gen`) -- `compound_of`/`derived_from` give the frontend a
+        # structured link to render as a clickable chip; `notes` (already free-text, already
+        # surfaced on the Translate tab's own gloss tooltip) explains *how* (which rule).
+        "compound_of": list(entry.compound_of) if entry.compound_of else None,
+        "derived_from": entry.derived_from,
+        "notes": entry.notes or None,
     }
 
 

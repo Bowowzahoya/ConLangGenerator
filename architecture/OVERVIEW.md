@@ -11519,3 +11519,231 @@ without touching the identical one (confirming the two mechanisms are independen
 pair isn't double-hit by the broader rule it also technically satisfies), and its milder floor leaves
 it less suppressed than the identical case would be at the same dial value; both are a no-op at word
 start (`prev_coda_final=None`) regardless of either dial.
+
+**Roadmap section 9: richer real-word corpora for mining -- Korean, Latin, Mongolian.** Requested
+directly ("go ahead with 9 for Korean, Mongolian and Latin"): grow each profile's `real_lexicon.
+real_words(name)` mining corpus well past the ~400-494-word ceiling a gloss-keyed corpus is capped at
+(`lexicon_gen.ALL_MEANINGS` only has 496 entries total), since `cluster_mining.py`/`real_stress.py`/
+`syllable_splice.py` all iterate every entry's own IPA for frequency analysis and a thin sample makes
+for noisy mined tiers.
+
+**`real_lexicon.py` now documents two kinds of entries sharing one file.** Most profiles have only the
+original kind -- **core vocabulary**, keyed by a real `lexicon_gen.ALL_MEANINGS` gloss, so `generation/
+real_words.py` can look a generated language's own gloss up directly for word-strictness borrowing.
+Korean/Latin/Mongolian now also carry a second, much larger **mining-only** tier keyed by the word's
+own real spelling instead of a gloss -- invisible to `real_words_for_gloss` and harmless to core-
+vocabulary generation, existing purely to give the mining code a realistic sample. `tests/test_real_
+lexicons.py`'s own `test_every_entry_is_a_real_gloss_with_a_fully_tokenizable_ipa` assumed every key was
+an `ALL_MEANINGS` gloss -- relaxed (renamed to `test_every_entry_has_a_non_empty_fully_tokenizable_
+ipa`, the gloss-membership assertion dropped) to admit this, plus a new `test_korean_latin_and_
+mongolian_have_a_much_larger_mining_corpus` (`len(real_words(name)) >= 1800` for all three) so a future
+edit can't silently shrink the corpus back down.
+
+**Sources and method, one per language, all deterministic rule-based transcription (not linguist-
+reviewed) validated against the real tokenizer:**
+
+- **Korean** (494 -> 2044 entries): Wiktionary's "Korean 5800" frequency list, transcribed via a Hangul-
+  decomposition transcriber (jamo -> IPA directly from Unicode decomposition, not a lookup table).
+- **Latin** (494 -> 2044 entries): Kyle P. Johnson's "10,000 most common Latin words" list (MIT
+  licence), transcribed via a classical letter-to-sound transcriber with syllabification, muta-cum-
+  liquida onset clustering, and penultimate-weight stress (closed syllable/diphthong/a long-ending
+  regex counts as heavy). Two real transcriber bugs were caught by spot-checking real words against
+  known-correct forms, not assumed away: `segment()`'s vowel branch appended a bare string instead of a
+  `(symbol, True)` tuple (fixed -- a direct rewrite to `out.append((symbol, True))`); `syllabify()`
+  never captured a word's own trailing consonants after its last vowel nucleus, silently truncating any
+  consonant-final word (real "non" -> wrongly "no") -- fixed with an explicit post-loop step appending
+  trailing consonants as the last syllable's own coda. The stress-ending regex was also too narrow,
+  missing common long morphological endings (`-emus`/`-etis`/`-ebam`/`-ebat`/`-ebant`/`-ebimus`/
+  `-ebitis`/`-issimus`/`-ione`/`-ionis`/`-ionem`/`-ionum`/`-ioni`/`-ionibus`) -- caught by "debemus"
+  stressing wrongly as `ˈdebemus` instead of real `deˈbemus`, and "admiratione" as `admiraˈtione` instead
+  of real `admiratiˈone`; fixed by expanding the regex.
+- **Mongolian** (322 -> 1872 entries): the Mongolian Wordnet (`num-milab/monwn`, forked from `kbatsuren/
+  monwn`), CC BY 4.0, `wn-data-mon.tsv` -- 23,395 unique real Cyrillic lemmas, found via GitHub API
+  browsing only *during* this work (exceeding the originally-planned ~600-700-word hand-curated batch
+  that was the starting assumption). Needed real vowel-length preservation (Cyrillic's own doubled-
+  vowel spelling is an unambiguous length marker, unlike Latin's missing macrons) and the profile's own
+  documented `stress_pattern: first_long_vowel_else_initial` rule, confirmed against pre-existing hand-
+  curated entries ("tedniː", "aˈsuːx", "dʒʊrˈgaː" all stress a non-initial long syllable, not the first
+  syllable flatly) -- an initial always-stress-first-syllable implementation was wrong and replaced.
+  Also switched `о` from an initially-wrong `o` to `ɔ` to match the dominant existing convention (53 ɔ
+  vs. 6 o occurrences among the original 322 entries), and adopted romanized-spelling keys (a new
+  `romanize()` function, verified byte-identical against existing entries like "chuluu"/"boroo"/"uul"/
+  "khaana"/"tend") instead of raw Cyrillic, both to match Korean's own precedent and to enable collision
+  detection against the pre-existing 322 entries' own romanized keys. One more real bug caught by spot-
+  checking: the iotated-vowel letters (е/ё/ю/я) always added a leading `j`-glide onset even right after
+  a plain consonant, producing wrong forms like "систем" -> "sistjem" instead of correct "sistem" -- fixed
+  by tracking a `glide_context` boolean (true at word start, after a vowel, or after a silent sign; false
+  right after a consonant) and dropping the glide's own leading `j` when false.
+
+**Profile gaps surfaced by the much larger corpora** (found via `conlang audit-lexicons`, fixed directly
+in each `profiles/*.yaml`, not routed around): Korean was missing `ɰ` (the onglide of ㅢ, "ui") from
+`consonants`/`onset_frequency_tiers` and `ø` (a real Standard Korean monophthong, ㅚ) from `vowels`/
+`nucleus_frequency_tiers`; Mongolian was missing `ø`/`øː` (ө/өө, a core Khalkha front-rounded vowel
+quality) from `vowels`/`nucleus_frequency_tiers`; Latin was missing `ŋ` (the real, Allen-"Vox Latina"-
+documented allophone of n before a velar stop -- magnus, ignis, signum -- added to `consonants`,
+`restricted_onset_consonants` since it's never independently contrastive onset, and `coda_frequency_
+tiers`) and `dː` (a real but rare geminate, e.g. ad + duco -- added to `consonants`, `restricted_
+initial_consonants` since geminates never open a word, and `coda_frequency_tiers`). Audit results after
+the fixes: Korean and Latin both dropped to 0% off-inventory (were 52 and 22 symbol-level flags);
+Mongolian dropped to 0 off-inventory from 126 too, after the fixes below. Overall flagged rates after
+every fix: Korean 1%, Latin 1%, Mongolian 9% (down from 15%, now entirely real syllable-*structure*
+flags, not off-inventory ones) -- Mongolian's higher residual rate is attributed to MonWN being a
+broader lexical resource (more loanwords and complex derived forms) than Korean/Latin's narrower
+frequency-list sources, documented in `docs/LIMITATIONS.md` as an accepted, explained tradeoff rather
+than pursued further.
+
+**One real regression caught and fixed, not routed around:** the fuller corpus's `pytest --testmon`
+run (733 tests) surfaced one failure in `tests/test_phoneme_character_frequency_strictness.py`, root-
+caused to Korean's new `ɰ` onset symbol shifting `onset_frequency_tiers`'s own total tiered-symbol count
+from 19 to 20 -- changing the ejective share the test's hardcoded expected multipliers were derived
+from (4/19 ≈ 0.2105 -> 4/20 = 0.20). Recomputed the exact new values via direct function calls (not
+guessed) and updated all three affected assertions.
+
+**Verified with a live, concrete example, not just test counts:** mining-cluster comparison on Korean's
+original 494-word corpus found only 68 distinct onset clusters (8 very_common/3 common/16 uncommon/41
+rare, noisy with tiny per-cluster counts); the new 2044-word corpus mines 144 distinct onset clusters
+(12/20/47/65), with clusters meaningfully reshuffled between tiers -- e.g. `(n, h)` moved from
+"uncommon" (494-word corpus) to "very_common" (2044-word corpus), with a real example word to show for
+it: "want" -> "wonhada" /wɔnhata/ (원하다), which contains that exact n-h boundary cluster. A stray-IPA-
+script-g (U+0261, as opposed to the real IPA ɡ) grep across every lexicon YAML came back clean.
+
+**Five more real regressions, only caught by an actual full-suite run, not `--testmon`'s selective
+one.** `--testmon`'s dependency tracking is coverage-based: it reruns a test only when a *Python* line
+it previously covered has changed. None of this batch's edits touched `reference_languages/__init__.py`
+itself, only its `profiles/*.yaml`/`lexicons/*.yaml` *data* -- a change invisible to that dependency
+graph even though it changes what those same, unmodified Python lines actually return at runtime. The
+full suite this project's own testing section recommends every ~10 commits (`rm -rf .cache && pytest -q
+-p no:cacheprovider`, not `--testmon`) is exactly what caught these, all pre-existing regressions this
+corpus-growth batch introduced, none from the web-UI provenance work below:
+
+- **Korean's new `ɰ` was legal in coda position** (no entry in `restricted_coda_consonants`), when real
+  Korean /ɰ/ (ㅢ's onglide) never functions as a coda at all -- same reason `j`/`w` already sit in that
+  same list. Fixed by adding it alongside them.
+- **Latin's new `dː` had no onset-frequency-tier entry**, even though it's a legal (non-initial) onset
+  the same way every other geminate consonant already is (`vacca` /ˈwak.ka/: the second half of a real
+  geminate is that syllable's own onset) -- fixed by adding it to the existing `rare` onset tier
+  alongside the other geminates.
+- **Mongolian's larger corpus surfaced 4 genuine Russian-mediated loanwords** (`funkts`, `fashizm`,
+  `tsifr`, `safari`) using `f`, a sound outside Mongolian's own native inventory -- exactly what this
+  project's pre-existing `[spelling, ipa, loan]` tagging (`lexicon_audit.audit_all`'s own
+  `include_loans` parameter) exists for; tagged accordingly rather than left to count as a native-
+  inventory gap. One more entry (`orny`, a native genitive form of `орон` "place/country") had a real
+  transcription bug -- a literal letter-for-letter "ы" -> /ɨ/ mapping, when Mongolian's "ы" in this
+  position actually surfaces close to schwa -- `ɨ` appeared nowhere else in the 1872-word corpus,
+  confirming it as an isolated transcription slip, not a systemic rule; corrected to `/ə/` (already a
+  modeled Mongolian vowel) directly.
+- **A pre-existing regression test's own hardcoded Mongolian tolerance (`limit=0.03`) was never updated**
+  when the 9%-flagged-rate tradeoff above was decided -- `tests/test_lexicon_audit.py`'s own `test_
+  vietnamese_swahili_bengali_and_mongolian_lexicons_fit_their_profiles` predates this corpus-growth
+  batch and was simply never run against it until the full-suite pass. Updated to `0.10` with a comment
+  pointing at the real, already-documented reason (not silently loosened).
+- **Latin's generic high-offglide diphthong-fusion heuristic (`real_stress._nuclei`) is wrong for
+  Latin specifically**, the same bug shape `_NO_DIPHTHONG_LANGUAGES`'s own existing Japanese/Slavic
+  entries already describe: real Latin's only true diphthongs (ae/oe/au, rarely ui) are already pre-
+  fused into their own atomic vowel symbols elsewhere in this profile's transcription (`ai`/`ɔi`/`au`),
+  so any separately-tokenized vowel + high-offglide sequence left over (`"eum"`, `"meus"`, `"dein(de)"`,
+  26 words total, found the same way the Japanese bug once was -- scanning the corpus for the pattern
+  and checking real pronunciation) is always genuine hiatus, never a diphthong. Fixed by adding "Latin"
+  to `_NO_DIPHTHONG_LANGUAGES`. One further single-word irregularity this didn't (and structurally
+  can't) fix: `ait` ("[s/he] says") is a real disyllabic hiatus exception (`a.it`, like Spanish's own
+  already-modeled `oír`/`reír` exceptions), but its own raw spelling is genuinely ambiguous with the
+  atomic `ai` diphthong symbol at the *tokenization* level (unlike `_NEVER_FUSE_WORDS`, which only
+  intervenes one level later, after two already-separate vowel tokens have been produced) -- no
+  representation this project's IPA modeling has can distinguish the two without rebuilding Latin's own
+  diphthong modeling around real syllable-boundary marking, well out of scope for one word. Accepted the
+  atomic-diphthong reading instead (removed its own stress mark, since a true monosyllable is correctly
+  left unmarked everywhere else in this corpus too) -- a disclosed simplification, not silently wrong.
+- **198 more words (11 Latin, 187 Mongolian) had their stress mark sitting one syllable-boundary
+  position off** from this project's own canonical syllabification (`real_stress.syllable_starts`),
+  surfaced by `with_stress(without_stress, name, stressed_syllable_index)` not reproducing the stored
+  IPA -- the transcription scripts' own stress placement treated a word-medial consonant cluster's
+  *first* member as the next syllable's onset, while the real phonotactics-aware syllabifier correctly
+  leaves it as the previous syllable's own coda (`exercitus` /ɛkˈsɛrkɪtʊs/: mine wrongly had the mark
+  before `kser`, not after `ek`). The *syllable* each word's mark targeted (by vowel-nucleus count) was
+  never wrong -- only its exact position relative to an intervening cluster -- so every mismatch was
+  batch-regenerated via the canonical function at the same syllable index, not re-derived from scratch
+  by hand.
+
+Re-ran the full suite afterward (`rm -rf .cache && pytest -q -p no:cacheprovider`): 2663 passed, 17
+skipped, confirming no further regression remained.
+
+**Web UI: per-sound/cluster provenance in the word list.** Prompted directly by a live try-out earlier
+in the same session (50 "Moorian" words generated by blending a hand-built custom reference profile,
+reverse-engineered from ~33 user-given place names/phrases, 50/50 against Korean's curated profile) --
+the user then asked to *see* that kind of blending at work in the web app: for each word, which matched
+source language (or "own", attested by none of them) each sound or cluster traces to, in both IPA and
+romanization. Also asked to deprioritize the rest of `docs/ROADMAP.md` to optional/for-the-future (done
+-- a top-level status note, each section's own existing status text left alone).
+
+**Why this is new, not already covered by the existing `provenance` field:** `webui/app.py`'s
+`_language_summary` already had a whole-word `provenance` field, but only for a word borrowed wholesale
+from a real source (`entry.real_word`, e.g. `"real Dutch: nieuws [niws]"`). Nothing broke down an
+algorithmically-*coined* word's own IPA into which matched source(s) contributed which sound/cluster.
+
+**Mechanism** (new module `generation/reference_languages/sound_provenance.py`, parallel to
+`lexicon_audit.py`/`cluster_mining.py`): `word_sound_provenance(ipa, matched_profiles)` tokenizes a
+word's IPA against the *global* known-symbol pool (every symbol `phonology_gen` can ever produce, not
+one profile's own curated set -- unlike `lexicon_audit._known_symbols`, since a generated word can mix
+symbols from several matched sources or none), groups the token stream into vowel/consonant/mark runs,
+and for each consonant run of length >= 2 checks whether a matched profile's own `attested_onset_
+clusters`/`_triples`/`_quads` (or the coda-side mirrors) contain that *exact* tuple -- attributing the
+whole run to every profile that does, or falling back to one segment per symbol when none do (the same
+split this project's `cluster_inventory_strictness` already treats differently from plain symbol-
+inventory membership). A run is coda-side only when it reaches the very end of the token sequence, not
+merely "the last consonant run in the word" -- an earlier draft miscategorized a word like "tra" (no
+trailing consonants at all) as coda-side for its only consonant run having no later one to lose to,
+which silently voided the `(t, r)` onset-cluster lookup; fixed, and both shapes (word-initial-only
+cluster, word-final cluster) are directly asserted in `tests/test_sound_provenance.py`. Each symbol
+(vowel, or a consonant not folded into an attested cluster) is attributed to every matched profile whose
+own `consonants`/`vowels` tuple contains it, or `["own"]` when none do -- correct, not a special case,
+when no source languages are matched at all. A structural mark (`STRESS_MARK`/`WORD_ACCENT_MARK`) is
+its own segment with `sources: []`, distinct from `["own"]` -- it isn't a sound, so never attributed to
+anyone. `word_romanization_provenance` reuses each segment's own IPA substring through this language's
+*own already-resolved* `RomanizationScheme.apply()` (the exact call a whole word's spelling already
+goes through) rather than re-deriving a spelling from scratch, concatenates the per-segment results, and
+compares the reconstruction against the word's real, already-stored spelling -- flagging `approximate:
+true` on a mismatch instead of silently showing a breakdown that doesn't add up. This is a disclosed
+simplification, not a bug: applying each segment in isolation necessarily drops any cross-segment
+context a real romanization can depend on (Korean's own onset-vs-coda spelling; a joint onset+nucleus
+spelling rule like the one caught in `tests/test_sound_provenance.py`'s own regression fixture, where
+seed=1's `("Korean", "Latin")`-sourced generation deterministically produces "nwátum" spelled "nuádum" --
+the "nw" onset only spells as "nu" in the context of the full word).
+
+**API** (`webui/app.py`): `_language_summary` now resolves `match_profiles_weighted(traits.source_
+languages, traits.source_language_weights)` once per request (cheap -- small tuples, no generation work,
+the same resolution `generate_language` itself already did) and threads it into a new `_lexicon_entry_
+summary` helper (the per-entry dict-building logic, pulled out of the `"lexicon"` list comprehension it
+used to be inline inside, now that it needed a second shared input) adding `sound_provenance` (the
+segment list) and `romanization_provenance` (`{"segments": [...], "approximate": bool}`) to every
+lexicon entry, alongside the pre-existing whole-word `provenance` field, untouched.
+
+**Frontend** (`webui/static/index.html`): `renderLexiconRow`'s IPA/romanization cells now render each
+provenance segment as its own `<span class="prov-seg">`, underlined (not background-filled, so text
+stays legible in both the existing light/dark themes without a second contrast-checked palette) in a
+color keyed by the segment's source's index in this language's own `traits.source_languages` (stable
+across the whole table); `"own"` is always the neutral `--muted` grey, and a segment attested by more
+than one matched source gets a dashed `--accent` underline instead of trying to blend colors. A `title`
+tooltip names the source(s) on hover. A `romanization_provenance` entry flagged `approximate` is never
+substituted in place of the word's real spelling -- it falls back to the plain, correct romanization
+plus a small "≈" marker explaining why no breakdown is shown for that word, rather than silently
+rendering a reconstruction that might not match. A small legend (`provenanceLegend`, one swatch per
+matched source plus "own", built from `summary.traits.source_languages`) renders above the table, and
+the whole per-segment rendering is skipped entirely (falling back to today's plain text) when a
+language has no matched source languages at all -- the common case, where every segment would just say
+"own" and the styling would be pure noise.
+
+Verified: a live `conlang serve` session (Korean 0.6 / Latin 0.4, strictness 0.8, seed 1) confirmed the
+legend, colored/dashed underlines, hover tooltips (read directly off each span's own `title`/`class`/
+`style` via the browser console, not just visually), and the "≈" marker on a real approximate word, all
+matching the API's own JSON exactly; a language generated with no source languages at all confirmed the
+legend and per-segment styling are both correctly absent. `tests/test_sound_provenance.py` (9 tests):
+round-trip (segments always concatenate back to the exact input IPA, across both a word-initial-only
+and a word-final consonant run); an attested cluster becomes one segment attributed to its one real
+source (`(t, r)`, Latin-only); an unattested run (`(t, m)`, neither profile's own curated cluster list)
+falls back to per-symbol attribution; a symbol in both matched profiles lists both; a symbol in neither
+(`q`) is `["own"]`; no matched source languages makes everything `["own"]`; a structural mark is its own
+unattributed segment; the romanization breakdown skips marks and carries sources through correctly on a
+clean case; the approximate flag fires on the real "nwátum"/"nuádum" regression fixture above.
+`tests/test_webui.py` gained a dedicated test confirming the API wires both new fields through
+end-to-end on a real generated language. Full existing `tests/test_webui.py` suite re-run clean (74
+passed, 3 skipped) after the change.

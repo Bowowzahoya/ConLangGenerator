@@ -1,6 +1,10 @@
 name: Mongolian
 consonants: [p, b, t, d, k, g, q, "ɢ", "tʃ", "dʒ", s, "ʃ", x, "ɣ", m, n, "ŋ", l, r, j, w, ts, dz]
-vowels: [a, e, i, o, u, "ɔ", "ʊ", "ə", "aː", "eː", "iː", "oː", "uː", "ɔː"]
+vowels: [a, e, i, o, u, "ɔ", "ʊ", "ə", "ø", "aː", "eː", "iː", "oː", "uː", "ɔː", "øː"]
+# ø/øː (ө/өө) is a core Khalkha vowel quality (one of the two front-
+# rounded vowels alongside ү/u) -- missing from this profile's original
+# build; added when roadmap section 9's much larger real corpus made the
+# gap impossible to miss (121 of the new entries use it).
 # Real Mongolian vowel length is phonemic and highly productive (уул uul
 # "mountain", чулуу chuluu "stone", халуун khaluun "hot" all have a real
 # long vowel) -- added here because the new stress pattern below (real
@@ -87,9 +91,9 @@ onset_frequency_tiers:
   rare: [p, q, "ɢ", "ŋ"]
 nucleus_frequency_tiers:
   very_common: [a, i]
-  common: [e, o, u]
+  common: [e, o, u, ø]
   uncommon: ["ɔ", "ʊ", "ə"]
-  rare: ["aː", "eː", "iː", "oː", "uː", "ɔː"]
+  rare: ["aː", "eː", "iː", "oː", "uː", "ɔː", "øː"]
 coda_frequency_tiers:
   very_common: [n, g, l, r]
   common: [t, k, m, s]

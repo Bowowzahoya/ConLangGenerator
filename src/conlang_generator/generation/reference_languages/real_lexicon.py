@@ -1,15 +1,30 @@
 """Real vocabularies of the reference languages: for each curated language a
-``lexicons/<name>.yaml`` mapping a ``lexicon_gen.ALL_MEANINGS`` gloss to
-``[spelling, ipa]`` -- or ``[spelling, ipa, loan]`` for an obvious
-loanword (see ``loan_glosses``). The IPA is transcribed (best-effort, not linguist-
-verified) to this project's modeled phoneme set -- no true /ts/-style gaps,
-diphthongs only as modeled symbols -- so every word tokenizes fully against
-``phonology_gen``'s global symbol pool (enforced by ``tests/test_real_
-lexicons.py``).
+``lexicons/<name>.yaml`` mapping a key to ``[spelling, ipa]`` -- or
+``[spelling, ipa, loan]`` for an obvious loanword (see ``loan_glosses``).
+The IPA is transcribed (best-effort, not linguist-verified) to this
+project's modeled phoneme set -- no true /ts/-style gaps, diphthongs only as
+modeled symbols -- so every word tokenizes fully against ``phonology_gen``'s
+global symbol pool (enforced by ``tests/test_real_lexicons.py``).
 
-Used by ``generation/real_words.py`` to build a generated language's words
-from a source language's actual vocabulary (the separate word strictness),
-and by ``experiments/lexicons.py``.
+Two kinds of entries share a file. Most profiles have only the first kind:
+
+- **Core vocabulary**: the key is a real ``lexicon_gen.ALL_MEANINGS`` gloss
+  (e.g. ``"water"``), so ``generation/real_words.py`` can look a generated
+  language's own gloss up directly when building its words from a source
+  language's actual vocabulary (the separate word strictness).
+- **Mining-only entries** (Korean, Latin, Mongolian -- roadmap section 9):
+  the key is the word's own real spelling instead of a gloss, since these
+  exist purely to give frequency-mining code (``cluster_mining.py``,
+  ``real_stress.py``, ``syllable_splice.py``, all of which iterate every
+  entry's IPA without ever looking up a gloss) a much larger, realistic
+  sample -- far past the ~400-494-word ceiling a gloss-keyed corpus is
+  capped at (``lexicon_gen.ALL_MEANINGS`` only has 496 entries total). They
+  are never matched by a gloss lookup, so they're invisible to
+  ``real_words_for_gloss`` and harmless to core-vocabulary generation.
+  Sources and transcription method are documented in
+  ``architecture/OVERVIEW.md``.
+
+Used by ``generation/real_words.py`` and by ``experiments/lexicons.py``.
 """
 
 from __future__ import annotations

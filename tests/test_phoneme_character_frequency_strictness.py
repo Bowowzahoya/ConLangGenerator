@@ -33,9 +33,9 @@ from conlang_generator.generation.reference_languages import match_profiles_weig
 from conlang_generator.llm.fake_client import FakeLLMClient
 
 _KOREAN = match_profiles_weighted(("Korean",))
-# korean.yaml's own onset_frequency_tiers: 19 total tiered onset symbols,
-# of which 4 (tʼ, tʃʼ, pʼ, kʼ) are ejective -- source_share 4/19 ≈ 0.2105,
-# confidence min(1.0, 4/2) = 1.0 (full).
+# korean.yaml's own onset_frequency_tiers: 20 total tiered onset symbols
+# (roadmap section 9 added ɰ, rare tier), of which 4 (tʼ, tʃʼ, pʼ, kʼ) are
+# ejective -- source_share 4/20 = 0.20, confidence min(1.0, 4/2) = 1.0 (full).
 _LEGAL = ("k", "t", "pʼ", "kʼ")
 
 
@@ -68,14 +68,14 @@ def test_no_matched_profile_or_zero_strictness_is_a_no_op():
 
 
 def test_pulls_a_marked_axiss_combined_weight_toward_its_source_share():
-    # Korean's own ejective share among tiered onset symbols (4/19 ≈ 0.21)
+    # Korean's own ejective share among tiered onset symbols (4/20 = 0.20)
     # is below these four legal symbols' organic combined ejective share
     # (0.8 / 2.62 ≈ 0.31, from k/t's own plain prevalence alone), so full
     # strictness pulls pʼ/kʼ's own multiplier *down* towards that share.
     result = dict(_apply_phoneme_character_frequency_strictness(
         _LEGAL, (), ALL_CONSONANTS, _KOREAN, "onset_frequency_tiers", 1.0, _CONSONANT_MARKED_AXES,
     ))
-    assert result["pʼ"] == result["kʼ"] == pytest.approx(0.6894736842105262)
+    assert result["pʼ"] == result["kʼ"] == pytest.approx(0.655)
     assert "k" not in result and "t" not in result
 
 
@@ -90,7 +90,7 @@ def test_in_between_strictness_pulls_only_partway():
         _LEGAL, (), ALL_CONSONANTS, _KOREAN, "onset_frequency_tiers", 1.0, _CONSONANT_MARKED_AXES,
     ))
     assert strict["kʼ"] < partial["kʼ"] < loose["kʼ"] < 1.0
-    assert partial["kʼ"] == pytest.approx(0.8447368421052631)
+    assert partial["kʼ"] == pytest.approx(0.8275)
 
 
 def test_confidence_scales_down_with_fewer_tag_bearing_tiered_symbols():
@@ -132,8 +132,8 @@ def test_composes_multiplicatively_with_an_existing_nonzero_multiplier():
     result = dict(_apply_phoneme_character_frequency_strictness(
         _LEGAL, (("kʼ", 2.0),), ALL_CONSONANTS, _KOREAN, "onset_frequency_tiers", 1.0, _CONSONANT_MARKED_AXES,
     ))
-    assert result["kʼ"] == pytest.approx(1.0596491228070175)
-    assert result["pʼ"] == pytest.approx(0.5298245614035088)
+    assert result["kʼ"] == pytest.approx(1.0066666666666666)
+    assert result["pʼ"] == pytest.approx(0.5033333333333333)
     # The combined factor is shared across every tag-bearing symbol, so
     # "kʼ"'s own pre-existing 2.0 head start survives proportionally.
     assert result["kʼ"] / result["pʼ"] == pytest.approx(2.0)
