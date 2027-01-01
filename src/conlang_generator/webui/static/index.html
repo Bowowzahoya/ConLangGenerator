@@ -1891,6 +1891,19 @@ function fillLanguageSelect(select, slugs, noScriptSlugs) {
     }
   }
   if (slugs.includes(previous)) select.value = previous;
+  // Assigning `.value` above never fires a native "change" event, so
+  // when the previous selection couldn't be restored (first-ever
+  // population, or the previously-selected language got deleted/renamed)
+  // the browser silently defaults to the first <option> -- the picker
+  // then *shows* a language whose data was never actually loaded (e.g.
+  // the Inspect tab's own "Nothing to inspect yet" placeholder, even
+  // though its dropdown already displays a real language). Dispatching a
+  // synthetic change event exactly when the effective value changed
+  // re-uses each tab's own existing "change" listener to load it, without
+  // re-fetching anything when the previous selection *was* restored.
+  if (select.value && select.value !== previous) {
+    select.dispatchEvent(new Event("change"));
+  }
 }
 
 async function refreshLanguages() {

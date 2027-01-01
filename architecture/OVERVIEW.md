@@ -12142,3 +12142,26 @@ reproduces the global-weight behavior exactly.
   outright over a matched Korean profile's own curated ejective rule, and being a pure no-op when empty),
   and `tests/test_tweak_from_cli.py` (all three new CLI flags, end to end through `conlang generate`).
   Full suite run clean after the change.
+
+- **Fix: web UI's Inspect tab (and the same latent bug in Tweak/Evolve/Script) could silently show a
+  stale placeholder instead of the language its own picker displayed.** User report: generated/received a
+  new language, opened the Inspect tab, saw the dropdown correctly showing it selected, but the content
+  area still said "Nothing to inspect yet." Root cause (`webui/static/index.html`): `fillLanguageSelect`
+  (the shared picker-population helper used by all five language `<select>`s) restores the previous
+  selection via a plain `select.value = previous` assignment when the select is repopulated -- a DOM
+  property assignment, which never fires a native `"change"` event. On the very first population (no
+  previous selection yet) or when the previously-selected language no longer exists, the browser silently
+  defaults to the first `<option>` instead -- so the picker visibly shows a language, but the "change"
+  listener that actually loads that language's data into the panel never runs. Script/Tweak/Evolve had
+  each separately worked around this already, with their own tab-button `onclick` re-checking `if
+  ($(...).value) load...(...)` on every tab switch -- but Inspect's own tab button never got the same
+  treatment, so it alone stayed exposed. Fixed generically in `fillLanguageSelect` itself instead of
+  patching a fourth call site: after resolving the select's effective value (restored-previous or
+  browser-defaulted-first), dispatch a synthetic `"change"` event whenever that value differs from what it
+  was before repopulation -- reusing each tab's own existing listener to load it, with no refetch at all
+  when the previous selection really was restored unchanged. **Verified** live in the browser: a fresh
+  page load now auto-loads the Inspect tab's first-listed language (confirmed via `#inspect-result`'s
+  actual rendered content, not just the picker's displayed value) and the Script tab's own keyboard legend,
+  with no code path left that can show a picker/content mismatch. No Python test covers this (the project's
+  test suite is server-side only; there's no browser-driven JS test harness here to extend for one
+  client-side helper).
