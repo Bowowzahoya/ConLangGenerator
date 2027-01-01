@@ -1131,3 +1131,18 @@ class OrthographyForce(BaseModel, frozen=True):
     tone_strategy: ToneMarkingStrategy | None = None
     syllable_boundary_marker: SyllableBoundaryMarker | None = None
     consonant_gemination_marked: bool | None = None
+    exclude_spellings: tuple[str, ...] = ()
+    """Literal latin spellings forced out of the candidate pool entirely,
+    at every priority tier ``generation.romanization_gen._rules_for_symbol``
+    tries in turn: a matched reference profile's own curated deviation
+    (e.g. real Korean romanization's own doubled-letter ``"tt"`` for its
+    tense/ejective series), a category-generated structural rule, a
+    matched profile's own named-anchor exotic-symbol table, and the
+    scheme's own flat category fallback. Excluding a spelling at one tier
+    doesn't forbid the *symbol* -- it just makes that tier act as if it
+    had no answer for this symbol, falling through to the next one, same
+    as `PhonotacticsForce.exclude_clusters`/`exclude_consonants` do for
+    phonology: a ban on one specific rendering, not on the sound itself.
+    When every tier's own candidate for a symbol is excluded, the literal
+    raw IPA glyph is kept as a last resort -- the same fallback an
+    entirely unmapped symbol already gets."""

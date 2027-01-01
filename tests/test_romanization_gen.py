@@ -1089,6 +1089,53 @@ def test_georgian_biased_scheme_spells_ejectives_with_apostrophes():
     assert by_ipa["dʒ"] == "j"
 
 
+def test_exclude_spellings_forces_a_korean_biased_scheme_past_its_own_doubled_ejective():
+    # Real (simplified) Korean romanization spells its ejective/"tense"
+    # series with a doubled letter ("tt") -- see korean.yaml's own curated
+    # orthography deviation. Confirm that's really the baseline first,
+    # then confirm excluding it falls through to Korean's own *contact*
+    # table (its declared orthography_category, "digraph-style") instead
+    # of leaving the symbol unmapped -- landing on the cross-linguistic
+    # apostrophe convention ("t'") rather than a doubled letter.
+    korean = next(p for p in REFERENCE_LANGUAGES if p.name == "Korean")
+    inventory = PhonemeInventory(
+        consonants=tuple(_CONSONANT_BY_IPA[s] for s in korean.consonants),
+        vowels=tuple(_VOWEL_BY_IPA[s] for s in korean.vowels),
+    )
+    plain = generate_romanization(random.Random(1), inventory, ("Korean",), strictness=1.0)
+    plain_by_ipa = {rule.ipa: rule.latin for rule in plain.rules}
+    assert plain_by_ipa["tʼ"] == "tt"
+    assert plain_by_ipa["pʼ"] == "pp"
+    assert plain_by_ipa["kʼ"] == "kk"
+
+    forced = generate_romanization(
+        random.Random(1), inventory, ("Korean",), strictness=1.0,
+        forced_orthography=OrthographyForce(exclude_spellings=("tt", "pp", "kk")),
+    )
+    forced_by_ipa = {rule.ipa: rule.latin for rule in forced.rules}
+    assert forced_by_ipa["tʼ"] == "t'"
+    assert forced_by_ipa["pʼ"] == "p'"
+    assert forced_by_ipa["kʼ"] == "k'"
+    # Korean's own real, distinct convention for the unexcluded aspirated
+    # series (merged with the plain letter, not a doubled one) is
+    # untouched by the exclusion.
+    assert forced_by_ipa["tʰ"] == plain_by_ipa["tʰ"]
+
+
+def test_exclude_spellings_is_a_pure_no_op_when_empty():
+    korean = next(p for p in REFERENCE_LANGUAGES if p.name == "Korean")
+    inventory = PhonemeInventory(
+        consonants=tuple(_CONSONANT_BY_IPA[s] for s in korean.consonants),
+        vowels=tuple(_VOWEL_BY_IPA[s] for s in korean.vowels),
+    )
+    plain = generate_romanization(random.Random(1), inventory, ("Korean",), strictness=1.0)
+    same = generate_romanization(
+        random.Random(1), inventory, ("Korean",), strictness=1.0,
+        forced_orthography=OrthographyForce(exclude_spellings=()),
+    )
+    assert plain.rules == same.rules
+
+
 def test_uncurated_symbol_falls_back_to_the_source_languages_own_style_not_the_schemes():
     # The core of the new fallback tier: force the *whole scheme* onto an
     # unrelated named anchor (wade-giles-style, diacritic-backed -- "ʃ"

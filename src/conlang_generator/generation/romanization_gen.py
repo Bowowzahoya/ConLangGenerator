@@ -1505,6 +1505,7 @@ def _rules_for_symbol(
     weighted_profiles: WeightedProfiles,
     rng: random.Random,
     strictness: float = 0.0,
+    excluded_spellings: frozenset[str] = frozenset(),
 ) -> list[RomanizationRule]:
     """The rule(s) a symbol with no old rule to inherit gets, in priority
     order: a matched reference-language deviation (probabilistic, existing
@@ -1526,11 +1527,27 @@ def _rules_for_symbol(
     contact-table fallback, when more than one matched profile has one,
     picks among them by weighted random choice rather than uniformly -- a
     heavier-weighted language's own table is correspondingly more likely
-    to be the one that fills the gap."""
+    to be the one that fills the gap.
+
+    `excluded_spellings` (from `OrthographyForce.exclude_spellings`, empty
+    by default and a pure no-op when so -- every `if excluded_spellings`
+    guard below short-circuits before touching `rng`, so an unset force
+    doesn't shift a single existing seed's own rng draws) makes a tier
+    act as if it had no candidate for this symbol when that candidate's
+    `latin` is banned, falling through to the next tier -- same "ban the
+    rendering, not the sound" shape as phonology's own `PhonotacticsForce.
+    exclude_clusters`/`exclude_consonants`. The contact-table tier doesn't
+    retry a *different* table when its own weighted pick is excluded --
+    same "fall through one level, don't get clever" choice every other
+    tier makes here -- it just proceeds to the flat category fallback."""
     variants = reference.get(symbol)
+    if excluded_spellings and variants:
+        variants = [r for r in variants if r.latin not in excluded_spellings] or None
     if variants and rng.random() < _strict_weight(_REFERENCE_ORTHOGRAPHY_WEIGHT, strictness * weight_by_symbol.get(symbol, 1.0)):
         return list(variants)
     generated = structural.get(symbol)
+    if excluded_spellings and generated:
+        generated = [r for r in generated if r.latin not in excluded_spellings] or None
     if generated:
         return list(generated)
     contact_tables: list[dict[str, str]] = []
@@ -1541,8 +1558,13 @@ def _rules_for_symbol(
             contact_weights.append(weight)
     if contact_tables:
         table = contact_tables[0] if len(contact_tables) == 1 else rng.choices(contact_tables, weights=contact_weights)[0]
-        return [RomanizationRule(ipa=symbol, latin=table.get(symbol, symbol))]
-    return [RomanizationRule(ipa=symbol, latin=category.exotic_style.get(symbol, symbol))]
+        candidate = table.get(symbol, symbol)
+        if not (excluded_spellings and candidate in excluded_spellings):
+            return [RomanizationRule(ipa=symbol, latin=candidate)]
+    fallback = category.exotic_style.get(symbol, symbol)
+    if excluded_spellings and fallback in excluded_spellings:
+        fallback = symbol
+    return [RomanizationRule(ipa=symbol, latin=fallback)]
 
 
 def _resolve_category(
@@ -1775,11 +1797,13 @@ def generate_romanization(
     word_accent_marking = _resolve_word_accent_marking(rng, weighted_profiles, "", effective_strictness)
     word_accent_realization = _resolve_word_accent_realization(weighted_profiles)
     structural = _structural_rules(category, inventory)
+    excluded_spellings = frozenset(forced_orthography.exclude_spellings)
     rules: list[RomanizationRule] = []
     for symbol in inventory.all_symbols():
         rules.extend(
             _rules_for_symbol(
-                symbol, reference, reference_weight_by_symbol, structural, category, weighted_profiles, rng, effective_strictness
+                symbol, reference, reference_weight_by_symbol, structural, category, weighted_profiles, rng,
+                effective_strictness, excluded_spellings,
             )
         )
     inventory_symbols = frozenset(inventory.all_symbols())
@@ -1945,10 +1969,12 @@ def evolve_romanization(
     weighted_profiles = match_profiles_weighted(source_languages, source_language_weights)
     effective_strictness = strictness if weighted_profiles else 0.0
     structural = _structural_rules(category, new_inventory)
+    excluded_spellings = frozenset(forced_orthography.exclude_spellings)
 
     def fresh_rules_for(symbol: str) -> list[RomanizationRule]:
         return _rules_for_symbol(
-            symbol, reference, reference_weight_by_symbol, structural, category, weighted_profiles, rng, effective_strictness
+            symbol, reference, reference_weight_by_symbol, structural, category, weighted_profiles, rng,
+            effective_strictness, excluded_spellings,
         )
 
     consonant_symbols = frozenset(c.ipa for c in new_inventory.consonants)

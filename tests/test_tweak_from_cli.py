@@ -188,6 +188,28 @@ def test_force_exclude_sound_removes_a_whole_ejective_from_the_inventory(tmp_pat
     assert "pʼ" not in symbols
 
 
+def test_exclude_romanization_bans_a_literal_spelling_outright(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "korean-no-doubling", "--seed", "1", "--llm", "fake",
+            "--source-language", "Korean", "--strictness", "1.0",
+            "--exclude-romanization", "tt", "--exclude-romanization", "pp", "--exclude-romanization", "kk",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    language = repo.load("korean-no-doubling")
+    spellings = {rule.latin for rule in language.romanization.rules}
+    assert "tt" not in spellings
+    assert "pp" not in spellings
+    assert "kk" not in spellings
+
+
 def test_tweak_from_adapt_words_keeps_the_same_glosses(tmp_path, monkeypatch):
     runner = _runner(tmp_path, monkeypatch)
     _make_base(runner)

@@ -913,7 +913,7 @@ independently rather than picking one of the ten fixed bundles, so
 combinations none of them have are freely reachable.
 
 For an unconditional guarantee -- for testing, or when you want a
-specific style and nothing else -- seven flags force it outright, the
+specific style and nothing else -- eight flags force it outright, the
 same "guaranteed, not just likely" spirit as `--tonal` (or `--trait
 isolation=1.0`/`--trait altitude=1.0`):
 
@@ -924,10 +924,31 @@ isolation=1.0`/`--trait altitude=1.0`):
 - `--tone-style {vowel_diacritic,postposed_digit,postposed_letter,unmarked}`
 - `--syllable-boundary-marker {none,apostrophe,hyphen}`
 - `--consonant-gemination-marked` / `--no-consonant-gemination-marked`
+- `--exclude-romanization SPELLING` (repeatable) -- bans a literal latin
+  spelling outright, at every priority tier (a matched source language's
+  own curated deviation included), falling through to whatever that
+  symbol's next candidate spelling would have been instead of leaving it
+  unmapped. Unlike the other seven flags above, this doesn't pick a
+  *style* axis -- it bans one exact rendering, the same "ban the
+  rendering, not the sound" shape `--force-exclude-cluster`/
+  `--force-exclude-sound` already give phonology. Useful when a matched
+  source language's own authentic convention (e.g. real Korean
+  romanization's doubled-letter tense/ejective series, `pp`/`tt`/`kk`)
+  isn't the spelling you want for this language specifically:
 
-`--orthography-style` sets the whole starting point; any of the other six
-then override just that one axis on top, so they compose across different
-presets:
+```bash
+conlang generate --prompt "a Korean-accented trading language" --name korean-apostrophe-ejectives \
+  --llm fake --source-language Korean --strictness 1.0 \
+  --exclude-romanization tt --exclude-romanization pp --exclude-romanization kk
+```
+
+falls through past Korean's own `tʼ -> tt` deviation to its contact-table
+fallback instead, spelling the same sound `t'` (apostrophe) rather than a
+doubled letter.
+
+`--orthography-style` sets the whole starting point; any of the other
+seven then override just that one axis on top, so they compose across
+different presets:
 
 ```bash
 conlang generate --prompt "a trading language" --name doubling-with-digits \
@@ -937,7 +958,7 @@ conlang generate --prompt "a trading language" --name doubling-with-digits \
 produces a language with Dutch/German-style vowel-length doubling *and*
 Wade-Giles-style postposed-digit tone marking together -- `romanization.yaml`
 shows `vowel_length_strategy: doubling`, `short_vowel_consonant_doubling:
-true`, and `tone_strategy: postposed_digit` all at once. The same seven
+true`, and `tone_strategy: postposed_digit` all at once. The same eight
 flags work with `--evolve-from` too, as a deliberate, user-triggered
 orthography reform mid-evolution (see below).
 

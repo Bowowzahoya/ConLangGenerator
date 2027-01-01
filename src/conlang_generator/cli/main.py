@@ -647,6 +647,14 @@ def generate(
         None, "--consonant-gemination-marked/--no-consonant-gemination-marked",
         help="Force whether a phonemically long/geminate consonant doubles its own letter.",
     ),
+    exclude_romanization: list[str] = typer.Option(
+        [], "--exclude-romanization",
+        help="Ban a literal latin spelling outright, at every priority tier (repeatable), e.g. --exclude-romanization tt "
+        "--exclude-romanization pp --exclude-romanization kk to forbid a doubled-letter ejective spelling a matched "
+        "source language's own curated convention would otherwise use, falling through to whatever that symbol's next "
+        "candidate spelling would have been instead. Bans the rendering, not the sound -- see --force-exclude-sound "
+        "to remove a sound from the phonology entirely.",
+    ),
     allow_all_caps: bool = typer.Option(
         False, "--allow-all-caps",
         help="Permit (not guarantee) a rare roll rendering a whole part-of-speech category in ALL CAPS. Off by default.",
@@ -763,6 +771,7 @@ def generate(
         tone_strategy=_parse_enum_option(tone_style, ToneMarkingStrategy, "--tone-style"),
         syllable_boundary_marker=_parse_enum_option(syllable_boundary_marker, SyllableBoundaryMarker, "--syllable-boundary-marker"),
         consonant_gemination_marked=consonant_gemination_marked,
+        exclude_spellings=tuple(dict.fromkeys(exclude_romanization)),
     )
     # Parsed here, not down with the fresh-generation path below, so --tweak-from's own branch can
     # read it too -- script_trait_overrides/forced_script_traits used to be parsed after that branch's

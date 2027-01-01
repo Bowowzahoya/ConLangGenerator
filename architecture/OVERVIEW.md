@@ -6389,6 +6389,47 @@ reading code or one-off ad hoc scripts.
   --force-exclude-sound ...` produces a saved language whose `phonology.consonant_symbols()` excludes
   it).
 
+- **`OrthographyForce.exclude_spellings: tuple[str, ...]`** (`core/romanization.py`), the romanization-
+  layer analogue of `PhonotacticsForce.exclude_clusters`/`exclude_consonants`: bans a specific literal
+  latin spelling outright, at every priority tier `generation.romanization_gen._rules_for_symbol` tries
+  in turn -- a matched reference profile's own curated deviation, a category-generated structural rule, a
+  matched profile's own named-anchor contact table, and the scheme's own flat category fallback.
+  User-surfaced need: regenerating a Korean/Mongolian-mixed demo language turned up real Korean
+  romanization's own curated doubled-letter spelling for its tense/ejective series (`pʼ/tʼ/kʼ -> pp/tt/kk`,
+  `korean.yaml`'s own `orthography` deviation) and a capital-`H` aspiration digraph (`tsʰ -> tsH`,
+  `tɕʰ -> tsyH`, ... -- injected via a *contact table*, a matched profile's own declared
+  `orthography_category` pointing at a digraph-family preset, even though the whole scheme's own
+  `exotic_symbol_style` had been forced to `diacritic`), neither wanted for this language. Excluding a
+  spelling doesn't forbid the *symbol* -- it just makes whichever tier would have produced that exact
+  string act as if it had no answer, falling through to the next tier (the reference/structural tiers
+  filter their own candidate-rule list by `rule.latin`; the contact-table tier checks its one weighted
+  pick and, if excluded, skips straight to the flat fallback rather than retrying another table -- "fall
+  through one level, don't get clever," the same restraint every other tier already has); when every
+  tier's own candidate is excluded, the raw IPA glyph is kept, same as an entirely unmapped symbol
+  already gets. Threaded through both `generate_romanization` and `evolve_romanization`'s own
+  `_rules_for_symbol` call sites identically. New CLI flag `--exclude-romanization SPELLING` (repeatable),
+  documented in `docs/CLI.md`'s orthography-forcing section as an eighth flag alongside the other seven
+  (a different *kind* from those seven -- they each pick a style axis, this bans one exact rendering).
+  Combined with `--vowel-length-style doubling` (the existing, unrelated axis already covering the
+  colon-for-length complaint -- no new mechanism needed there) and `--exotic-symbol-style diacritic`, used
+  to regenerate `conlangs/moorian-mixed-60-30-10` in place: confirmed via direct before/after lexicon
+  comparison that every coined word's spelling lost every `H`/`:`/`tt`/`pp`/`kk` occurrence (e.g. "person"
+  `k'au:p` -> `t'ööp`) while every literal seed word (`spec.seed_examples`, included verbatim and never
+  touched by any romanization rule at all) stayed byte-identical. That direct comparison also resolved an
+  open question from the user's original provenance audit: `Mulrath'anq` (gloss `place_name_5`) and
+  `Ek'atüür` (gloss `place_name_2`) are themselves literal seed examples in `conlangs/moorian-base/
+  meta.yaml`, not anything any romanization rule ever produced -- `Ek'atüür`'s own `k'` matches its given
+  IPA `ekʼatyːr`'s ejective exactly, but `Mulrath'anq`'s `th'` has no aspirated consonant anywhere in its
+  own given IPA `mulratʼanq` (only the ejective `tʼ`, with no `/h/` at all) -- a standing inconsistency in
+  the user's own originally-authored seed data, not a generation bug; flagged back to the user rather than
+  silently "fixed," since seed words are supposed to be reproduced exactly as given. Tests: two in
+  `tests/test_romanization_gen.py` (confirms Korean's own `tʼ -> tt` deviation really is today's baseline,
+  then confirms excluding it falls through to Korean's own contact-table spelling `t'` instead, leaving the
+  unexcluded `tʰ` untouched; empty `exclude_spellings` is a byte-identical no-op) and one CLI test in
+  `tests/test_tweak_from_cli.py` (`--exclude-romanization tt/pp/kk` with `--source-language Korean
+  --strictness 1.0` produces a saved language with none of those three spellings anywhere in its
+  `romanization.rules`).
+
 - **Seed words: orthography/spelling-convention bias (grammar pass 49).** The last of the two items
   deferred from pass 48: nothing read a seed word's own *spelling* against its pronunciation to bias the
   rest of the generated romanization scheme -- only sounds and syllable shape were being picked up.
