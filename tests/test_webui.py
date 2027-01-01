@@ -94,6 +94,56 @@ def test_lexicon_entries_report_per_sound_and_romanization_provenance(client):
     assert "segments" in rom and "approximate" in rom
 
 
+def test_lexicon_entries_attribute_seed_word_sounds_to_seed_words_not_own(client):
+    # Regression: the provenance feature used to only ever know about
+    # *named* `source_languages` -- a verbatim seed word's own sounds
+    # (tautologically covered by the seed-words pseudo-profile derived
+    # from that very word) used to misleadingly read as "own" (attested
+    # by no *named* source) instead of being attributed to the user's own
+    # words specifically.
+    body = client.post(
+        "/api/generate",
+        json={
+            "prompt": "p", "name": "Seedprovweb", "seed": 1, "llm": "fake",
+            "source_languages": [{"name": "Korean", "weight": 1.0}],
+            "strictness": 0.8,
+            "examples": [
+                {"gloss": "captain", "form": "kzator", "ipa": "kzator", "pos": "noun"},
+                {"gloss": "southern", "form": "belshkin", "ipa": "belʃkin", "pos": "adjective"},
+            ],
+            "vocabulary_size": 20,
+        },
+    ).json()
+    assert "seed words" in body["provenance_sources"]
+    seed_entry = next(e for e in body["lexicon"] if e["gloss"] == "captain")
+    assert seed_entry["romanization"] == "kzator"  # verbatim, not re-coined
+    for segment in seed_entry["sound_provenance"]:
+        if not segment["sources"]:
+            continue  # a structural mark, never attributed to anyone
+        assert "seed words" in segment["sources"]
+        assert segment["sources"] != ["own"]
+
+
+def test_examples_source_weight_zero_drops_seed_words_from_provenance():
+    # `examples_source_weight` isn't wired into the web API's own
+    # `GenerateRequest` (CLI-only, `--examples-source-weight`) -- built
+    # directly via `generate_language` instead of `client.post`, mirroring
+    # how `tests/test_phonology_realism.py`/`test_syllable_splice.py`
+    # already construct a `GenerationSpec` for this trait.
+    from conlang_generator.core.spec import GenerationSpec, SeedExample
+    from conlang_generator.core.traits import TraitProfile
+    from conlang_generator.generation.generator import generate_language
+    from conlang_generator.llm.fake_client import FakeLLMClient
+
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(examples_source_weight=0.0),
+        seed_examples=(SeedExample(gloss="captain", form="kzator", ipa="kzator", pos=None),),
+    )
+    language = generate_language("Seedprovzero", spec, FakeLLMClient())
+    assert webui_app._seed_provenance_profile(language) is None
+
+
 def test_generate_pregenerates_audio_when_requested(client):
     response = client.post(
         "/api/generate",

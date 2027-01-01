@@ -392,6 +392,33 @@ class PhonotacticsForce(BaseModel, frozen=True):
     any existing entry for the same symbol (every other symbol's own
     normally-resolved multiplier is untouched). See that field's own
     docstring for what the multiplier itself means."""
+    exclude_clusters: tuple[tuple[str, ...], ...] = ()
+    """Specific multi-symbol clusters (onset or coda, pairs/triples/quads
+    alike) forced out of the legal candidate pool entirely -- e.g. a
+    doubled consonant like ``("p", "p")``/``("t", "t")`` that the normal
+    roll (sonority legality, or a matched/attested-cluster pull) would
+    otherwise allow. Stronger than any reference-profile bias and
+    stronger than ``TraitProfile.identical_consonant_avoidance`` (a soft,
+    word-*coinage*-time downweight that never forbids, and only ever
+    covers the identical-consonant case specifically) -- this is an
+    outright, structural ban on an exact cluster, in either position,
+    regardless of source. Exact-tuple matching only, same as
+    ``ReferenceLanguageProfile.attested_onset_clusters``: excluding
+    ``("p", "p")`` doesn't exclude a longer cluster that merely contains
+    it."""
+    exclude_consonants: tuple[str, ...] = ()
+    """Symbols forced out of the consonant inventory entirely -- e.g. a
+    whole ejective series (``("pʼ", "tʼ")``) the user never wants to hear
+    at all, not just kept out of onset position (``exclude_onset``) or a
+    specific cluster (``exclude_clusters``). Applied as the very last step
+    of consonant-inventory selection in ``generate_phonology``, after the
+    normal reference-biased roll and the seed words' own ``must_include``
+    floor both run -- stronger than either, so a symbol listed here never
+    reaches the inventory even if a seed word's own IPA would otherwise
+    force it in. Every downstream onset/coda/cluster computation reads the
+    already-filtered inventory, so excluding a symbol here also removes it
+    from every cluster, pair-restriction, and frequency table that
+    mentions it -- no separate bookkeeping needed."""
 
 
 class PairSubstitution(BaseModel, frozen=True):

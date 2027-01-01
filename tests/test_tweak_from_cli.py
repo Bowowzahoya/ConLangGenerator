@@ -125,6 +125,69 @@ def test_tweak_from_regenerate_words_threads_a_forced_onset_exclusion_through(tm
     assert "q" in tweaked.syllable_structure.excluded_onset_consonants
 
 
+def test_tweak_from_regenerate_words_threads_a_forced_cluster_exclusion_through(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    base_result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "tweak-base-pp", "--seed", "5", "--llm", "fake",
+            "--vocabulary-size", "10", "--trait", "contact_intensity=1.0",
+        ],
+    )
+    assert base_result.exit_code == 0
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--tweak-from", "tweak-base-pp", "--name", "tweak-regen-pp", "--words", "regenerate",
+            "--force-exclude-cluster", "p,p", "--force-exclude-cluster", "t,t", "--prompt", "ignored", "--llm", "fake",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    tweaked = repo.load("tweak-regen-pp")
+    assert ("p", "p") not in tweaked.syllable_structure.allowed_onset_clusters
+    assert ("p", "p") not in tweaked.syllable_structure.allowed_coda_clusters
+    assert ("t", "t") not in tweaked.syllable_structure.allowed_onset_clusters
+    assert ("t", "t") not in tweaked.syllable_structure.allowed_coda_clusters
+
+
+def test_force_exclude_cluster_rejects_a_single_symbol(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "x", "--llm", "fake",
+            "--force-exclude-cluster", "p",
+        ],
+    )
+    assert result.exit_code == 1
+    assert "--force-exclude-cluster" in result.output
+
+
+def test_force_exclude_sound_removes_a_whole_ejective_from_the_inventory(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "no-ejectives", "--seed", "1", "--llm", "fake",
+            "--source-language", "Georgian",
+            "--force-exclude-sound", "tʼ", "--force-exclude-sound", "pʼ",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    language = repo.load("no-ejectives")
+    symbols = language.phonology.consonant_symbols()
+    assert "tʼ" not in symbols
+    assert "pʼ" not in symbols
+
+
 def test_tweak_from_adapt_words_keeps_the_same_glosses(tmp_path, monkeypatch):
     runner = _runner(tmp_path, monkeypatch)
     _make_base(runner)

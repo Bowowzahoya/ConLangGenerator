@@ -1993,6 +1993,52 @@ def _consonant_run_lengths(tokens: tuple[str, ...], vowel_pool: tuple[str, ...])
     return [len(run) for run in _consonant_runs(tokens, vowel_pool)]
 
 
+def _is_legal_onset_run(run: tuple[str, ...], consonant_by_ipa: dict[str, Consonant]) -> bool:
+    """Every adjacent pair within ``run`` satisfies the universal,
+    cross-linguistic sonority-sequencing check (``sonority.is_legal_
+    onset_cluster``) -- the same rule ``phonology_gen.generate_phonology``
+    itself uses to build its onset-cluster candidate pool, applied here to
+    a *run*, not just a pair, since ``_split_internal_run`` needs to grade
+    3+-symbol suffixes too."""
+    for c1_ipa, c2_ipa in zip(run, run[1:]):
+        c1 = consonant_by_ipa.get(c1_ipa)
+        c2 = consonant_by_ipa.get(c2_ipa)
+        if c1 is None or c2 is None or not sonority.is_legal_onset_cluster(c1, c2):
+            return False
+    return True
+
+
+def _split_internal_run(
+    run: tuple[str, ...], consonant_by_ipa: dict[str, Consonant]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Splits one *internal* (non-final) consonant run from ``_consonant_
+    runs`` into ``(coda_part, onset_part)`` via the maximal-onset
+    principle, graded against the universal sonority hierarchy rather
+    than this run's own (not-yet-built) ``SyllableStructure`` -- the same
+    source of truth ``_is_legal_onset_run`` above already uses, and the
+    same "longest legal suffix first" search ``syllable_splice.
+    seed_donor_syllables`` already does against a real, finished
+    ``SyllableStructure`` (that one runs *after* generation, when a
+    structure exists to check against; this one runs *during* generation,
+    before any structure exists, so it can only lean on the
+    content-independent sonority rule).
+
+    Still a deliberately rough signal, not a claim of correct
+    syllabification (see ``_consonant_runs``'s own docstring) -- a run
+    whose real syllable boundary a human listener would place differently
+    than sonority predicts (e.g. a genuinely lexicalized, non-sonority-
+    legal onset cluster) still gets misread. But it's a real improvement
+    over treating *every* internal run as pure onset signal: a run like
+    "mp" (nasal+stop, falling sonority -- not a legal onset anywhere)
+    now reads as a previous syllable's coda "m" plus the next syllable's
+    plain onset "p", not a spurious 2-consonant onset cluster "mp"."""
+    for length in range(min(len(run), 4), 0, -1):
+        suffix = run[len(run) - length :]
+        if length == 1 or _is_legal_onset_run(suffix, consonant_by_ipa):
+            return run[: len(run) - length], suffix
+    return run[:-1], run[-1:]
+
+
 _SONORANT_MANNERS = {
     Manner.NASAL, Manner.TAP, Manner.TRILL, Manner.LATERAL_APPROXIMANT, Manner.APPROXIMANT,
 }
@@ -2092,16 +2138,42 @@ def seed_structural_profile(
             continue  # no nucleus at all -- nothing reliable to read a shape from
         runs = _consonant_runs(tokens, vowel_pool)
         onset_runs, coda_run = runs[:-1], runs[-1]
-        if onset_runs:
-            max_onset = max(max_onset, min(2, max(len(run) for run in onset_runs)))
+        # Each *internal* run (not the word-initial one -- nothing
+        # precedes it, so there's no previous syllable for a split-off
+        # prefix to be a coda of) is split, via the maximal-onset
+        # principle against the universal sonority hierarchy (`_split_
+        # internal_run`), into the part that's genuine onset-like signal
+        # and the part that's genuine coda-like signal (e.g. "mp" -> coda
+        # "m" + onset "p") -- replaces the old "every non-final run is
+        # pure onset signal" reading, which misattributed sonority-
+        # illegal runs like "mp"/"lkm" as 2-/3-consonant onset clusters.
+        # The word-initial run still gets the same onset/coda split (so a
+        # sonority-illegal word-initial run like "mb" doesn't get read as
+        # a legal 2-consonant onset cluster either), it just never
+        # contributes its own split-off prefix as coda evidence.
+        split_runs = [_split_internal_run(run, consonant_by_ipa) for run in onset_runs]
+        onset_parts = [onset_part for _, onset_part in split_runs if onset_part]
+        if onset_parts:
+            max_onset = max(max_onset, min(2, max(len(part) for part in onset_parts)))
         # `Counter.update` on a *set* counts each distinct symbol once per
         # word (word-type productivity), not once per occurrence -- a
         # symbol appearing in two separate runs of the same word (or twice
         # within one run) must still only add 1 to its own word-type count.
-        onset_counts.update({symbol for run in onset_runs for symbol in run})
-        for run in onset_runs:
-            if len(run) >= 2:
-                onset_clusters.add(run)
+        onset_counts.update({symbol for part in onset_parts for symbol in part})
+        for part in onset_parts:
+            if len(part) >= 2:
+                onset_clusters.add(part)
+        for run_index, (coda_part, _) in enumerate(split_runs):
+            if not coda_part or run_index == 0:
+                continue
+            has_coda = True
+            max_coda = max(max_coda, min(2, len(coda_part)))
+            coda_counts.update(set(coda_part))
+            if len(coda_part) >= 2:
+                coda_clusters.add(coda_part)
+            internal_coda_consonant = consonant_by_ipa.get(coda_part[0]) if len(coda_part) == 1 else None
+            if internal_coda_consonant is None or internal_coda_consonant.manner not in _SONORANT_MANNERS:
+                all_codas_sonorant = False
         if coda_run:
             has_coda = True
             max_coda = max(max_coda, min(2, len(coda_run)))
@@ -2314,6 +2386,9 @@ def generate_phonology(
             phoneme_character_inventory_strictness=phoneme_character_inventory_strictness,
         )
     )
+    if spec.forced_phonotactics.exclude_consonants:
+        excluded_consonant_symbols = frozenset(spec.forced_phonotactics.exclude_consonants)
+        consonants = tuple(c for c in consonants if c.ipa not in excluded_consonant_symbols)
     vowels = tuple(
         _select_vowels(
             rng, reference_weights, strictness, must_include_vowels,
@@ -2660,6 +2735,24 @@ def generate_phonology(
         merged_coda_multipliers = dict(coda_symbol_multipliers)
         merged_coda_multipliers.update(force.coda_frequency_multiplier)
         coda_symbol_multipliers = tuple(merged_coda_multipliers.items())
+    if force.exclude_clusters:
+        excluded_clusters = frozenset(force.exclude_clusters)
+        allowed_onset_clusters = tuple(c for c in allowed_onset_clusters if c not in excluded_clusters)
+        allowed_coda_clusters = tuple(c for c in allowed_coda_clusters if c not in excluded_clusters)
+        onset_triples = tuple(c for c in onset_triples if c not in excluded_clusters)
+        coda_triples = tuple(c for c in coda_triples if c not in excluded_clusters)
+        onset_quads = tuple(c for c in onset_quads if c not in excluded_clusters)
+        coda_quads = tuple(c for c in coda_quads if c not in excluded_clusters)
+        # A within-syllable cluster exclusion alone wouldn't stop the same
+        # two symbols showing up split across a syllable boundary instead
+        # (coda-final + next-onset-initial) -- e.g. excluding the onset/
+        # coda cluster ("p", "p") but leaving a word free to still put a
+        # "p" coda right before a "p" onset. Only pairs (length 2) have a
+        # boundary-pair equivalent at all; a triple/quad exclusion has no
+        # such counterpart in this model.
+        excluded_coda_onset_boundary_pairs = tuple(dict.fromkeys(
+            excluded_coda_onset_boundary_pairs + tuple(c for c in force.exclude_clusters if len(c) == 2)
+        ))
 
     syllable_structure = SyllableStructure(
         max_onset=max_onset,

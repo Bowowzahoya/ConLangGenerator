@@ -59,6 +59,7 @@ from conlang_generator.generation.reference_languages import (
     REFERENCE_LANGUAGES,
     blend_toward_reference,
     lexicon_audit,
+    match_profiles,
     match_profiles_weighted,
     real_lexicon,
     resolve_axis_weights,
@@ -205,6 +206,33 @@ def _tone_example(language: Language, level) -> dict | None:
     return None
 
 
+def _seed_provenance_profile(language: Language):
+    """The same "seed words" pseudo ``ReferenceLanguageProfile``
+    ``generate_phonology``/``lexicon_gen.build_pending_word`` themselves
+    fold into their own ``weighted_profiles`` (see ``phonology_gen.seed_
+    structural_profile``'s own docstring) -- re-derived here (cheap, same
+    "no generation work" restraint as ``matched_source_profiles`` above)
+    so the web UI's per-word sound/romanization provenance can attribute
+    a sound/cluster to the user's *own* seed words specifically, not just
+    lump it into the generic ``"own"`` (attested by no *named* source)
+    bucket ``sound_provenance.py`` would otherwise fall back to -- a real
+    third category, distinct from both a named source and genuine
+    "nobody attests this." ``None`` when there are no seed words, or
+    ``examples_source_weight`` zeroed them out, matching the same gate
+    the real generation path uses."""
+    traits = language.spec.traits
+    if traits.examples_source_weight <= 0.0:
+        return None
+    reference_profiles = match_profiles(traits.source_languages)
+    seed_structural = phonology_gen.seed_structural_profile(
+        language.spec.seed_examples,
+        tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS),
+        tuple(v.ipa for v in phonology_gen.ALL_VOWELS),
+        reference_profiles,
+    )
+    return seed_structural[0] if seed_structural is not None else None
+
+
 def _language_summary(language: Language) -> dict:
     """The one view both ``/api/generate`` and ``/api/languages/{slug}``
     return, so the frontend renders a freshly generated language and one
@@ -220,6 +248,16 @@ def _language_summary(language: Language) -> dict:
     # the source languages (and weights) this language was actually
     # generated from.
     matched_source_profiles = match_profiles_weighted(traits.source_languages, traits.source_language_weights)
+    # Provenance-only: the seed-word pseudo-profile, when present, is
+    # folded in *here* -- not into `matched_source_profiles` above, which
+    # stays exactly `TraitProfile.source_languages`'s own named list, used
+    # elsewhere (the "LANGUAGE SOURCES & EVOLUTION" strictness badge) in a
+    # sense that doesn't apply to seed words the same way. See `_seed_
+    # provenance_profile`'s own docstring for why this is a real third
+    # attribution category, not just "own".
+    seed_profile = _seed_provenance_profile(language)
+    provenance_profiles = matched_source_profiles + (((seed_profile, 1.0),) if seed_profile is not None else ())
+    provenance_sources = list(traits.source_languages) + (["seed words"] if seed_profile is not None else [])
     nonzero_traits = {
         field: value
         for field, value in traits.model_dump().items()
@@ -254,6 +292,13 @@ def _language_summary(language: Language) -> dict:
             "source_language_strictness": traits.source_language_strictness,
             "salient_context": traits.salient_context,
         },
+        # Which names the lexicon's own per-sound provenance coloring
+        # (`sound_provenance`/`romanization_provenance` below) can
+        # attribute a sound/cluster to -- `traits.source_languages` plus
+        # "seed words" when the user's own seed words are in play. Kept
+        # separate from `traits.source_languages` above on purpose (see
+        # `_seed_provenance_profile`'s own docstring).
+        "provenance_sources": provenance_sources,
         "orthography_category": language.romanization.category_name,
         # Recorded at generation time (`GenerationSpec.classifier_model`/
         # `word_selection_model`) but never surfaced to the web UI before
@@ -311,24 +356,25 @@ def _language_summary(language: Language) -> dict:
         # see `core/lexicon.py`'s own `RealWordOrigin` docstring.
         "real_words": sum(1 for e in language.lexicon.entries if e.real_word is not None),
         "lexicon": [
-            _lexicon_entry_summary(entry, language, matched_source_profiles)
+            _lexicon_entry_summary(entry, language, provenance_profiles)
             for entry in sorted(language.lexicon.entries, key=lambda e: e.primary_gloss)
         ],
     }
 
 
-def _lexicon_entry_summary(entry, language: Language, matched_source_profiles) -> dict:
-    sound_provenance_segments = word_sound_provenance(entry.ipa, matched_source_profiles)
+def _lexicon_entry_summary(entry, language: Language, provenance_profiles) -> dict:
+    sound_provenance_segments = word_sound_provenance(entry.ipa, provenance_profiles)
     return {
         "gloss": entry.primary_gloss,
         "pos": entry.pos.value,
         "romanization": entry.romanization,
         "ipa": entry.ipa,
-        # Which matched source language (or "own", attested by none of
-        # them) each sound/cluster in this *coined* word traces to -- a
-        # different, narrower concept from `provenance` below (whole-word
-        # real-word borrowing). See `generation.reference_languages.
-        # sound_provenance`'s own module docstring.
+        # Which matched source (a named source language, "seed words", or
+        # "own", attested by none of them) each sound/cluster in this
+        # *coined* word traces to -- a different, narrower concept from
+        # `provenance` below (whole-word real-word borrowing). See
+        # `generation.reference_languages.sound_provenance`'s own module
+        # docstring.
         "sound_provenance": sound_provenance_segments,
         "romanization_provenance": word_romanization_provenance(
             sound_provenance_segments, language.romanization, entry.romanization

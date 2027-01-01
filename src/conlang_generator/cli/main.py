@@ -252,6 +252,27 @@ def _parse_coda_frequency_overrides(raw_entries: list[str]) -> tuple[tuple[str, 
     return tuple(overrides.items())
 
 
+def _parse_cluster_overrides(raw_entries: list[str]) -> tuple[tuple[str, ...], ...]:
+    """Parses repeatable ``--force-exclude-cluster SYM,SYM[,SYM...]``
+    entries for ``PhonotacticsForce.exclude_clusters``. Comma-separated
+    (not the bare-concatenation the rest of this module reads IPA off
+    of) since a single symbol can itself be multiple characters (e.g.
+    ``kʰ``) -- there's no way to tell where one symbol ends and the next
+    begins without a delimiter. Requires at least 2 symbols (a single
+    excluded symbol belongs at ``--force-onset-exclude`` instead)."""
+    clusters: list[tuple[str, ...]] = []
+    for entry in raw_entries:
+        symbols = tuple(s.strip() for s in entry.split(",") if s.strip())
+        if len(symbols) < 2:
+            typer.echo(
+                f"error: --force-exclude-cluster must be 'SYM,SYM[,SYM...]' (at least 2 symbols), got {entry!r}",
+                err=True,
+            )
+            raise typer.Exit(code=1)
+        clusters.append(symbols)
+    return tuple(dict.fromkeys(clusters))
+
+
 def _parse_pos(text: str) -> PartOfSpeech:
     try:
         return PartOfSpeech(text.lower())
@@ -564,6 +585,21 @@ def generate(
         "noticeably more often than its own base prevalence would otherwise give it. 1.0 is a no-op; "
         "overrides any normally-resolved multiplier for the same symbol.",
     ),
+    force_exclude_cluster: list[str] = typer.Option(
+        [], "--force-exclude-cluster",
+        help="Force a specific multi-symbol cluster out of the legal onset/coda candidate pool entirely, "
+        "comma-separated IPA symbols, e.g. --force-exclude-cluster 'p,p' to ban a doubled /p/ cluster "
+        "(repeatable). Also blocks the same two symbols from landing across a syllable boundary (a coda "
+        "immediately before a matching onset). Unlike --identical-consonant-avoidance, this is an outright "
+        "ban, not a downweight.",
+    ),
+    force_exclude_sound: list[str] = typer.Option(
+        [], "--force-exclude-sound",
+        help="Force a literal IPA symbol out of the consonant inventory entirely (repeatable), e.g. "
+        "--force-exclude-sound \"tʼ\" --force-exclude-sound \"pʼ\" to ban a whole sound -- not just from onset "
+        "(--force-onset-exclude only restricts position) or one specific cluster (--force-exclude-cluster) -- "
+        "so it never appears in the generated phonology or any coined word at all.",
+    ),
     evolve_from: str = typer.Option(
         None, "--evolve-from", help="Evolve an existing saved language via sound change instead of generating fresh (requires --years)."
     ),
@@ -754,8 +790,10 @@ def generate(
         PhonotacticsForce(
             exclude_onset=tuple(dict.fromkeys(force_onset_exclude)),
             coda_frequency_multiplier=_parse_coda_frequency_overrides(force_coda_frequency),
+            exclude_clusters=_parse_cluster_overrides(force_exclude_cluster),
+            exclude_consonants=tuple(dict.fromkeys(force_exclude_sound)),
         )
-        if force_onset_exclude or force_coda_frequency
+        if force_onset_exclude or force_coda_frequency or force_exclude_cluster or force_exclude_sound
         else None
     )
 

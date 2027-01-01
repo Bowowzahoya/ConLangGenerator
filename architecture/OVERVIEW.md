@@ -6278,6 +6278,117 @@ reading code or one-off ad hoc scripts.
   `generate_language` run confirming seed-only splicing actually happens and is attributed correctly; an
   `examples_source_weight=0.0` suppression test).
 
+- **Seed-word cluster-identity precision, hard cluster exclusion, and web UI provenance awareness of
+  seed words.** A user audit of the web UI's per-word sound/romanization provenance coloring on a
+  Korean/Mongolian/seed-words mix surfaced four related gaps, all fixed together:
+
+  1. **`seed_structural_profile`'s internal-run reading was even rougher than its own docstring
+     disclosed.** `_consonant_runs` already documented "every non-final run is onset-like signal,
+     genuinely ambiguous without a real syllabifier" -- but the code treated the *entire* run as one
+     onset-cluster candidate regardless of whether it was even plausible as one. A seed word like
+     "berampa" (run "mp" between its two "a"s) or "kgelkmentis" (run "lkm") got read as a 2-/3-consonant
+     *onset* cluster no sonority rule would ever license as one (nasal+stop is falling sonority, a
+     classic *coda* shape, not a rising-sonority onset) -- which then entered `attested_onset_clusters`,
+     fed the cluster-identity union in `generate_phonology`, and let *other* coined words legally start
+     with e.g. `/mp/`. Fixed with `_split_internal_run(run, consonant_by_ipa)`: a maximal-onset search
+     (longest legal suffix first, same "try 4, 3, 2, 1" shape `seed_donor_syllables` already uses) graded
+     against the *universal* sonority hierarchy (`sonority.is_legal_onset_cluster`, the same rule
+     `generate_phonology` itself uses for its own onset-cluster candidate pool) -- not against this run's
+     own `SyllableStructure`, which doesn't exist yet at this point in generation (a real chicken-and-egg
+     problem `seed_donor_syllables` doesn't have, since that one runs *after* a structure exists). "mp"
+     now splits into coda-like "m" + onset-like "p" (no spurious cluster at all); "lkm" splits into
+     coda-like "l" + onset-like "km" (itself a real, sonority-legal pair). The word-*initial* run is a
+     special case -- nothing precedes it, so a split-off prefix there isn't real coda evidence of
+     anything; it still gets the same split (so a word-initial "mb" doesn't get read as a legal onset
+     cluster either), it just never contributes to `coda_clusters`/`coda_counts`/`all_codas_sonorant`.
+     Still a disclosed heuristic, not real syllabification -- see `docs/LIMITATIONS.md`'s updated "Seed
+     words" entry.
+
+  2. **`PhonotacticsForce.exclude_clusters: tuple[tuple[str, ...], ...]`** (`core/phonology.py`), a new
+     hard, structural ban on a specific multi-symbol cluster -- e.g. `("p", "p")` to forbid a doubled
+     /p/ outright. Stronger than `TraitProfile.identical_consonant_avoidance`, which only ever
+     *downweights* a doubled consonant at word-*coinage* time (explicitly "never forbid," even at
+     `1.0`) and only covers the identical-consonant case; this is an exact-tuple ban, any cluster,
+     either position. Wired into `generate_phonology` right alongside the existing `force.exclude_onset`/
+     `force.coda_frequency_multiplier` overrides (same "applied last, wins outright" slot): scrubs the
+     cluster from `allowed_onset_clusters`/`allowed_coda_clusters`/`onset_triples`/`coda_triples`/
+     `onset_quads`/`coda_quads`, and -- since the same two symbols could otherwise still land split
+     across a syllable boundary (a coda right before a matching onset) -- every *pair*-length entry also
+     gets added to `excluded_coda_onset_boundary_pairs`. New CLI flag `--force-exclude-cluster
+     SYM,SYM[,SYM...]` (repeatable, comma-separated since a symbol can itself be multi-character), parsed
+     by `_parse_cluster_overrides` in `cli/main.py`; documented in `docs/CLI.md`'s "Forcing specific
+     phonotactics" section alongside the other two force-flags.
+
+  3. **The web UI's per-sound provenance coloring never knew about the user's own seed words at all.**
+     `webui/app.py`'s `_language_summary` built `matched_source_profiles` from
+     `match_profiles_weighted(traits.source_languages, ...)` only -- *named* source languages, never the
+     seed-words pseudo-profile `generate_phonology`/`lexicon_gen` themselves already fold in. A verbatim
+     seed word's own sounds (tautologically covered by a profile derived from that very word) then
+     misleadingly read as `"own"` (`sound_provenance.py`'s own label for "attested by no *named*
+     source"), and a seed-derived cluster/symbol that happened to *also* exist in a named language's own
+     palette got attributed to that language instead of the user's own words. Fixed with
+     `_seed_provenance_profile(language)`, re-deriving the same pseudo-profile `generate_phonology`
+     itself builds (cheap, same "no generation work" restraint as `matched_source_profiles`), appended to
+     a *separate* `provenance_profiles` tuple used only for `word_sound_provenance`/
+     `word_romanization_provenance` -- deliberately not merged into `matched_source_profiles` itself,
+     which stays exactly `traits.source_languages` for the unrelated "LANGUAGE SOURCES & EVOLUTION"
+     strictness badge. A new `provenance_sources` field (`traits.source_languages` plus `"seed words"`
+     when present) drives the frontend's color/legend assignment instead of `traits.source_languages`
+     directly (`index.html`'s `provenanceColor`/`provenanceLegend`/`renderLexiconRow`/`renderProvenance
+     Segments` all repointed at it). `sound_provenance.py` itself needed no code change -- it was already
+     generic over whatever `ReferenceLanguageProfile`s it's handed; only its module docstring was
+     clarified to say so explicitly.
+
+  4. **The provenance legend's "more than one source" note was text-only.** `provenanceLegend` in
+     `index.html` now also renders a live `<span class="prov-seg prov-multi">` example next to that
+     note, instead of only describing the dashed-underline style in prose. (Later revised -- see the
+     "mixed-source provenance: solid color, not dashed" entry below -- to a plain color swatch matching
+     the other legend entries, after the dashed style itself was dropped.)
+
+  Tests: two new `PhonotacticsForce.exclude_clusters` tests in `tests/test_phonology_realism.py`
+  (hard-bans a doubled consonant in both positions and across the boundary; leaves an unrelated cluster
+  untouched); direct verification of the `_split_internal_run` fix via `seed_structural_profile` on the
+  "berampa"/"kgelkmentis"/word-initial-"mb" cases; two new tests in `tests/test_webui.py` (a verbatim
+  seed word's own sounds never read `"own"`; `examples_source_weight=0.0` drops `"seed words"` from
+  `_seed_provenance_profile` entirely, built directly via `generate_language` since that trait isn't
+  wired into the web API's own `GenerateRequest`); two new CLI tests in `tests/test_tweak_from_cli.py`
+  (`--force-exclude-cluster` threads through `--tweak-from --words regenerate`; rejects a single-symbol
+  entry).
+
+- **Mixed-source provenance: solid color, not dashed.** User preference: a sound/cluster attested by
+  more than one matched source (`.prov-multi` in `webui/static/index.html`) should read as its own
+  distinct color, the same visual language every single-source segment already uses, not a
+  dashed/dotted underline layered on top of the accent color. `.prov-multi`'s `border-bottom-style:
+  dashed` was dropped, leaving a plain solid `var(--accent)` underline -- visually identical in kind to
+  `.prov-own`'s solid `var(--muted)` underline and each named source's own solid palette color, just a
+  different color. `provenanceLegend`'s "mixed" entry was simplified to match: a `<span class="prov-
+  swatch">` color dot (same markup as every other legend entry) instead of the rendered dashed-span
+  example it used right after being added.
+
+- **`PhonotacticsForce.exclude_consonants: tuple[str, ...]`** (`core/phonology.py`), a new hard ban on a
+  literal IPA symbol across the *entire* consonant inventory -- not just onset position
+  (`exclude_onset`, which still allows the symbol in coda) or one specific cluster (`exclude_clusters`).
+  User request: forbid specific sounds outright (e.g. two particular ejectives, `tʼ`/`pʼ`, while leaving
+  the rest of an ejective series like `kʼ` untouched) and regenerate. Wired into `generate_phonology`
+  (`phonology_gen.py`) as the very last step of consonant-inventory selection -- filters `spec.forced_
+  phonotactics.exclude_consonants` out of the `consonants` tuple right after `_select_consonants`
+  returns, before `PhonemeInventory` is constructed and before any onset/coda/cluster/pair-restriction
+  computation runs. Because every one of those downstream steps reads the already-filtered inventory
+  (`consonant_symbols()`), excluding a symbol here also removes it from every cluster, boundary pair,
+  and frequency table that could otherwise mention it -- no separate scrubbing needed, unlike `exclude_
+  clusters`' multi-field scrub. Stronger than the seed words' own `must_include` floor too: a symbol
+  listed here is removed even if a seed word's literal IPA would otherwise force it into the inventory
+  (the word's own stored IPA stays as given either way -- only the *generated* inventory and newly
+  coined words are affected). New CLI flag `--force-exclude-sound SYMBOL` (repeatable, plain IPA string,
+  no comma-splitting since it's always exactly one symbol), parsed the same trivial `dict.fromkeys`-dedup
+  way `--force-onset-exclude` already is; documented in `docs/CLI.md`'s "Forcing specific phonotactics"
+  section as the fourth flag alongside the other three. Tests: two in `tests/test_phonology_realism.py`
+  (removes exactly the listed ejectives from a Georgian-biased inventory while leaving `kʼ` alone, and
+  confirms no surviving cluster mentions the excluded symbol; overrides a seed word's own IPA-forced
+  symbol) and one CLI test in `tests/test_tweak_from_cli.py` (fresh `generate --source-language Georgian
+  --force-exclude-sound ...` produces a saved language whose `phonology.consonant_symbols()` excludes
+  it).
+
 - **Seed words: orthography/spelling-convention bias (grammar pass 49).** The last of the two items
   deferred from pass 48: nothing read a seed word's own *spelling* against its pronunciation to bias the
   rest of the generated romanization scheme -- only sounds and syllable shape were being picked up.

@@ -941,34 +941,56 @@ true`, and `tone_strategy: postposed_digit` all at once. The same seven
 flags work with `--evolve-from` too, as a deliberate, user-triggered
 orthography reform mid-evolution (see below).
 
-### Forcing specific phonotactics (`--force-onset-exclude`, `--force-coda-frequency`)
+### Forcing specific phonotactics (`--force-onset-exclude`, `--force-coda-frequency`, `--force-exclude-cluster`, `--force-exclude-sound`)
 
 The above orthography-forcing flags are spelling-layer only -- they never
 change which *sounds* occur or where. For a purely creative positional
 preference no real source language's own curated data could ever justify
 on its own (e.g. "this one uvular stop should never start a syllable, and
-should show up noticeably more often at the end of one"), two more flags
-force the underlying phonotactics directly, same "guaranteed, not just
-likely" spirit as the orthography flags above:
+should show up noticeably more often at the end of one"), for banning a
+specific cluster outright (e.g. "no doubled /p/ or /t/"), or for banning a
+sound entirely (e.g. "no ejectives at all"), four more flags force the
+underlying phonotactics directly, same "guaranteed, not just likely"
+spirit as the orthography flags above:
 
 - `--force-onset-exclude SYMBOL` (repeatable) -- forces a literal IPA
   symbol out of onset position entirely, including as part of any onset
-  cluster, not just a single-consonant onset.
+  cluster, not just a single-consonant onset. The symbol can still appear
+  in coda position.
 - `--force-coda-frequency SYMBOL=MULTIPLIER` (repeatable) -- multiplies
   that symbol's own in-word sampling weight specifically in coda
   position (`1.0` is a no-op, `>1.0` makes it more common there, `<1.0`
   rarer); independent of the symbol's own global `prevalence`.
+- `--force-exclude-cluster SYM,SYM[,SYM...]` (repeatable, comma-separated
+  IPA symbols) -- bans a specific multi-symbol cluster outright, in
+  either onset or coda position, including the same two symbols split
+  across a syllable boundary (a coda immediately before a matching
+  onset). Unlike `--trait identical_consonant_avoidance=...`, which only
+  ever *downweights* a doubled consonant at word-coinage time and never
+  forbids it, this is a hard, structural exclusion -- and it isn't
+  limited to doubled consonants: any specific cluster, e.g. `s,t`, can be
+  banned the same way.
+- `--force-exclude-sound SYMBOL` (repeatable) -- removes a literal IPA
+  symbol from the consonant inventory entirely, e.g.
+  `--force-exclude-sound "tʼ" --force-exclude-sound "pʼ"` to drop two
+  specific ejectives while leaving the rest of an ejective series (e.g.
+  `kʼ`) untouched. Stronger than `--force-onset-exclude`: the symbol
+  never appears in onset *or* coda, never appears in `phonology.yaml`'s
+  own consonant list, and is removed even if a seed word's own IPA would
+  otherwise force it into the inventory.
 
 ```bash
 conlang generate --prompt "a language with one unusual coda-only sound" \
-  --name coda-q-demo --llm fake --force-onset-exclude q --force-coda-frequency q=4.0
+  --name coda-q-demo --llm fake --force-onset-exclude q --force-coda-frequency q=4.0 \
+  --force-exclude-cluster p,p --force-exclude-cluster t,t --force-exclude-sound "tʼ"
 ```
 
-Both apply after the normal reference-profile-driven phonotactics roll, so
-they win outright over it, and both compose with `--source-language`/
-`--trait` as usual. They also work with `--tweak-from --words regenerate`
-(see below), letting an existing saved language's own vocabulary be
-regenerated under the new constraint without re-rolling its grammar.
+All four apply after the normal reference-profile-driven phonotactics
+roll, so they win outright over it, and all compose with
+`--source-language`/`--trait` as usual. They also work with
+`--tweak-from --words regenerate` (see below), letting an existing saved
+language's own vocabulary be regenerated under the new constraint without
+re-rolling its grammar.
 
 ### Evolution (`--years`, with or without `--evolve-from`)
 

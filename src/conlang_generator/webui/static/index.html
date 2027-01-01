@@ -139,12 +139,13 @@
      underline color per matched source language, stable across the whole table via
      --provenance-legend's CSS custom properties (set once per render in provenanceLegend
      below); "own" (attested by none of them) is always the neutral --muted grey, and a
-     segment attested by more than one matched source gets a dashed --accent underline
-     instead of trying to blend multiple colors into one. Underline, not background fill,
-     so text stays legible in both themes without a second set of contrast-checked colors. */
+     segment attested by more than one matched source gets its own solid --accent
+     underline -- a distinct color, not a dashed/dotted style, so it reads the same way
+     as every other source at a glance. Underline, not background fill, so text stays
+     legible in both themes without a second set of contrast-checked colors. */
   .prov-seg { border-bottom: 2px solid transparent; padding-bottom: 1px; cursor: help; }
   .prov-own { border-bottom-color: var(--muted); }
-  .prov-multi { border-bottom-style: dashed; border-bottom-color: var(--accent); }
+  .prov-multi { border-bottom-color: var(--accent); }
   .provenance-legend { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 10px; }
   .provenance-legend .prov-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   .translate-output { font-size: 17px; margin: 6px 0; }
@@ -2390,7 +2391,7 @@ function renderLanguageSummary(container, summary) {
       <h2>Lexicon (${summary.lexicon.length} words)
         <span class="ipa" style="font-weight:normal;">-- &#128266; plays, &#9998; edits, the Translate tab's own chosen backend</span>
       </h2>
-      ${provenanceLegend(summary.traits.source_languages)}
+      ${provenanceLegend(summary.provenance_sources)}
       <div class="row" style="align-items:flex-end;">
         <div>
           <label for="lexicon-search" style="margin:0 0 4px;">Search</label>
@@ -2405,7 +2406,7 @@ function renderLanguageSummary(container, summary) {
         <table>
           <thead><tr><th></th><th>gloss</th><th>pos</th><th>word</th><th>IPA</th>${summary.script ? "<th>script</th>" : ""}<th></th></tr></thead>
           <tbody id="lexicon-tbody">
-            ${summary.lexicon.map(e => renderLexiconRow(e, summary.slug, !!summary.script, lexiconGlossSet, summary.traits.source_languages)).join("")}
+            ${summary.lexicon.map(e => renderLexiconRow(e, summary.slug, !!summary.script, lexiconGlossSet, summary.provenance_sources)).join("")}
           </tbody>
         </table>
       </div>
@@ -2418,15 +2419,18 @@ function renderLanguageSummary(container, summary) {
 }
 
 // --- per-sound/cluster provenance (`sound_provenance`/`romanization_provenance`):
-// which matched source language (or "own") each sound/cluster in a *coined* word
-// traces to -- a different, narrower concept from the "real" badge above (whole-word
-// real-word borrowing). One underline color per source, keyed by its index in this
-// language's own `traits.source_languages` so the same name always gets the same
-// color across the whole table; "own" is always the neutral grey `.prov-own`, and a
-// segment attested by more than one matched source gets the dashed `.prov-multi`
-// instead of trying to blend colors. Only rendered at all when this language actually
-// has matched source languages -- with none, every segment would just say "own",
-// which isn't worth the visual noise. ---
+// which matched source (a named source language, the user's own "seed words" when
+// any were given, or "own" when attested by none of them) each sound/cluster in a
+// *coined* word traces to -- a different, narrower concept from the "real" badge
+// above (whole-word real-word borrowing). One underline color per source, keyed by
+// its index in `summary.provenance_sources` (deliberately not `traits.source_
+// languages` itself, which stays the named-only list the "LANGUAGE SOURCES &
+// EVOLUTION" strictness badge uses) so the same name always gets the same color
+// across the whole table; "own" is always the neutral grey `.prov-own`, and a
+// segment attested by more than one matched source gets its own solid-colored
+// `.prov-multi` instead of trying to blend colors. Only rendered at all when
+// this language actually has matched sources -- with none, every segment would
+// just say "own", which isn't worth the visual noise. ---
 const PROVENANCE_PALETTE = ["#4e79a7", "#e15759", "#59a14f", "#b07aa1", "#d9a441", "#4fa8a8"];
 
 function provenanceColor(sourceName, sourceLanguages) {
@@ -2453,8 +2457,8 @@ function provenanceLegend(sourceLanguages) {
   if (!sourceLanguages || !sourceLanguages.length) return "";
   const swatch = (color) => `<span class="prov-swatch" style="background:${color}"></span>`;
   const entries = sourceLanguages.map((name, i) => `<span>${swatch(PROVENANCE_PALETTE[i % PROVENANCE_PALETTE.length])}${escapeAttr(name)}</span>`);
-  entries.push(`<span>${swatch("var(--muted)")}own</span>`);
-  entries.push(`<span>(dashed underline = more than one source)</span>`);
+  entries.push(`<span>${swatch("var(--muted)")}own <span class="ipa">(attested by none of them)</span></span>`);
+  entries.push(`<span>${swatch("var(--accent)")}mixed <span class="ipa">(more than one source)</span></span>`);
   return `<div class="provenance-legend">${entries.join("")}</div>`;
 }
 
@@ -2466,7 +2470,7 @@ function renderLexiconRow(e, slug, hasScript, glossSet, sourceLanguages) {
   const langSlug = slug !== undefined ? slug : (currentSummary ? currentSummary.slug : "");
   const showScript = hasScript !== undefined ? hasScript : !!(currentSummary && currentSummary.script);
   const words = glossSet !== undefined ? glossSet : (currentSummary ? new Set(currentSummary.lexicon.map(x => x.gloss)) : new Set());
-  if (sourceLanguages === undefined) sourceLanguages = currentSummary ? currentSummary.traits.source_languages : [];
+  if (sourceLanguages === undefined) sourceLanguages = currentSummary ? currentSummary.provenance_sources : [];
   // `romanization_provenance` is a best-effort reconstruction (each sound spelled in
   // isolation, see the backend's own module docstring) -- never substituted in place
   // of this word's real, authoritative spelling when it doesn't actually reproduce it;

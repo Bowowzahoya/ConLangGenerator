@@ -1,10 +1,21 @@
 """Per-sound/cluster provenance for an already-generated word: which
-matched source language(s) (``TraitProfile.source_languages``), if any,
-actually attest a given symbol or consonant run, vs. ``"own"`` (drawn from
-the generic pool, attested by none of them). Explainability for the web
-UI's word list -- answering "where did this sound/cluster come from?" for
-a word that was *coined*, not borrowed wholesale (that's the pre-existing,
-unrelated whole-word ``LexicalEntry.real_word`` provenance).
+matched source(s), if any, actually attest a given symbol or consonant
+run, vs. ``"own"`` (drawn from the generic pool, attested by none of
+them). Explainability for the web UI's word list -- answering "where did
+this sound/cluster come from?" for a word that was *coined*, not borrowed
+wholesale (that's the pre-existing, unrelated whole-word ``LexicalEntry.
+real_word`` provenance).
+
+``matched`` is deliberately generic -- this module has no idea whether a
+given entry is a real named ``TraitProfile.source_languages`` profile or
+the caller's own "seed words" pseudo-profile (``phonology_gen.seed_
+structural_profile``); either way it's just a ``ReferenceLanguageProfile``
+with a ``.name`` and some curated symbols/clusters. The web UI (``webui/
+app.py``'s own ``_seed_provenance_profile``) is what actually appends the
+seed profile to ``matched`` when the user's own seed words are in play --
+without that, a verbatim seed word's own sounds would misleadingly read as
+``"own"`` (attested by no *named* source) instead of being correctly
+attributed to the user's own words.
 
 Deliberately a read-only, post-hoc computation over a finished word's own
 IPA, not something recorded during generation -- the same "derived, not

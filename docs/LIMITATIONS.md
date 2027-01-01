@@ -155,13 +155,23 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
 ## Seed words
 
 - **Structural bias from seed words is a simple per-word scan, not real phonological analysis.**
-  `_seed_structural_profile` (roadmap section 6's phonology slice) reads onset/coda cluster *size*
+  `seed_structural_profile` (roadmap section 6's phonology slice) reads onset/coda cluster *size*
   (capped at 2 for the `max_onset`/`max_coda` fields themselves, though the underlying cluster-*identity*
   lists below aren't), cluster *identity* (`attested_onset_clusters`/`_triples`/`_quads` and their coda-side
   mirrors -- a seed word with "str-" now biases toward "str"-shaped onsets specifically, not just
   "2-consonant onsets in general"), per-position word-type frequency tiers (`onset`/`nucleus`/
   `coda_frequency_tiers`, bucketed by a stated share-of-max heuristic, not a corpus-calibrated one),
-  `core_vocabulary_average_syllables`, and whether a tone mark is present. Still **not** inferred:
+  `core_vocabulary_average_syllables`, and whether a tone mark is present. A multi-consonant run between
+  two vowels is genuinely ambiguous without a real syllabifier (which this project doesn't have) --
+  onset of the next syllable, coda of the previous one, or some split of both. `_split_internal_run`
+  resolves this via the maximal-onset principle graded against the *universal* sonority hierarchy (the
+  same rule `generate_phonology` itself uses for its own onset-cluster candidate pool) -- real
+  improvement over the even rougher original "every such run is pure onset signal" reading (which
+  misread e.g. a seed word's internal "mp"/"lkm" as a 2-/3-consonant onset cluster no sonority rule
+  would ever license as one), but still just a heuristic: a run whose real syllable boundary a human
+  would place differently than sonority predicts (a genuinely lexicalized, non-sonority-legal cluster)
+  still gets misread, and the word-initial run specifically never contributes coda evidence at all
+  (nothing precedes it to be a coda *of*), only onset evidence. Still **not** inferred:
   `vowel_harmony` (too little data in a handful of seed words to detect systematic vowel-feature
   agreement reliably), and nothing beyond phonology -- grammar/romanization/historical-affinity/
   `typical_*` worldbuilding readings don't read this pseudo-profile at all, since it's local to

@@ -2181,6 +2181,66 @@ def test_forced_phonotactics_coda_frequency_multiplier_leaves_other_symbols_mult
     assert dict(forced_structure.coda_symbol_multipliers)["q"] == 7.5
 
 
+def test_forced_phonotactics_exclude_clusters_bans_a_doubled_consonant_outright():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(contact_intensity=1.0, identical_consonant_avoidance=0.0),
+        seed_examples=(
+            SeedExample(gloss="x", form="pp", ipa="appa", pos=PartOfSpeech.NOUN),
+            SeedExample(gloss="y", form="tt", ipa="atta", pos=PartOfSpeech.NOUN),
+        ),
+        forced_phonotactics=PhonotacticsForce(exclude_clusters=(("p", "p"), ("t", "t"))),
+    )
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert ("p", "p") not in structure.allowed_onset_clusters
+    assert ("t", "t") not in structure.allowed_onset_clusters
+    assert ("p", "p") not in structure.allowed_coda_clusters
+    assert ("t", "t") not in structure.allowed_coda_clusters
+    # Also blocked across a syllable boundary (coda "p" right before onset
+    # "p"), not just as a single-syllable cluster -- see the field's own
+    # docstring for why both matter.
+    assert ("p", "p") in structure.excluded_coda_onset_boundary_pairs
+    assert ("t", "t") in structure.excluded_coda_onset_boundary_pairs
+
+
+def test_forced_phonotactics_exclude_clusters_leaves_other_clusters_untouched():
+    plain_structure = _phonology(1)[1]
+    spec = GenerationSpec(prompt="p", seed=1, forced_phonotactics=PhonotacticsForce(exclude_clusters=(("q", "j"),)))
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert structure.allowed_onset_clusters == tuple(c for c in plain_structure.allowed_onset_clusters if c != ("q", "j"))
+    assert structure.allowed_coda_clusters == tuple(c for c in plain_structure.allowed_coda_clusters if c != ("q", "j"))
+
+
+def test_forced_phonotactics_exclude_consonants_removes_the_sound_from_the_inventory():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(source_languages=("Georgian",)),
+        forced_phonotactics=PhonotacticsForce(exclude_consonants=("tʼ", "pʼ")),
+    )
+    inventory, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    symbols = inventory.consonant_symbols()
+    assert "tʼ" not in symbols
+    assert "pʼ" not in symbols
+    # A different ejective left off the exclusion list stays available --
+    # this isn't a blanket ban on the whole ejective series.
+    assert "kʼ" in symbols
+    # Removed before cluster/pair resolution runs, so it can't survive in
+    # any cluster or boundary pair either.
+    for cluster in structure.allowed_onset_clusters + structure.allowed_coda_clusters:
+        assert "tʼ" not in cluster
+        assert "pʼ" not in cluster
+
+
+def test_forced_phonotactics_exclude_consonants_overrides_a_seed_words_own_sound():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        seed_examples=(SeedExample(gloss="x", form="tak", ipa="tʼak", pos=PartOfSpeech.NOUN),),
+        forced_phonotactics=PhonotacticsForce(exclude_consonants=("tʼ",)),
+    )
+    inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert "tʼ" not in inventory.consonant_symbols()
+
+
 def test_forced_phonotactics_defaults_to_a_complete_no_op():
     plain = _phonology(5)
     spec = GenerationSpec(prompt="p", seed=5, forced_phonotactics=PhonotacticsForce())
