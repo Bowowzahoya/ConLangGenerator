@@ -26,7 +26,7 @@ from conlang_generator.core.romanization import STRESS_MARK, RomanizationScheme
 from conlang_generator.core.spec import GenerationSpec, SeedExample
 from conlang_generator.core.traits import TraitProfile
 from conlang_generator.generation import ipa_tokenizer, lexicon_gen, phonology_gen, romanization_gen, sonority, word_builder
-from conlang_generator.generation.generator import generate_language
+from conlang_generator.generation.generator import generate_language, regenerate_romanization
 from conlang_generator.generation.reference_languages import REFERENCE_LANGUAGES, ReferenceLanguageProfile
 from conlang_generator.llm.fake_client import FakeLLMClient
 
@@ -2138,3 +2138,127 @@ def test_forced_phonotactics_defaults_to_a_complete_no_op():
     spec = GenerationSpec(prompt="p", seed=5, forced_phonotactics=PhonotacticsForce())
     forced = phonology_gen.generate_phonology(random.Random(5), spec)
     assert plain[1] == forced[1]
+
+
+def test_phonology_onset_and_coda_source_language_weights_default_to_a_complete_no_op():
+    # Empty (the default) must inherit `phonology_source_language_weights`,
+    # then `source_language_weights` -- byte-identical to this field not
+    # existing at all.
+    spec = GenerationSpec(
+        prompt="p", seed=11,
+        traits=TraitProfile(source_languages=("Korean", "Mandarin"), source_language_strictness=1.0),
+    )
+    plain = phonology_gen.generate_phonology(random.Random(11), spec)
+    explicit_spec = spec.model_copy(
+        update={
+            "traits": spec.traits.model_copy(
+                update={
+                    "phonology_onset_source_language_weights": (),
+                    "phonology_nucleus_source_language_weights": (),
+                    "phonology_coda_source_language_weights": (),
+                }
+            )
+        }
+    )
+    explicit = phonology_gen.generate_phonology(random.Random(11), explicit_spec)
+    assert plain == explicit
+
+
+def test_phonology_onset_and_coda_source_language_weights_split_cluster_identity_by_position():
+    # Korean and Mandarin's own curated attested-cluster sets barely
+    # overlap (Mandarin allows almost no coda clusters at all, see
+    # ReferenceLanguageProfile.max_coda's own docstring) -- weighting onset
+    # 100% Korean and coda 100% Mandarin should draw onset clusters only
+    # from Korean's own attested set and coda clusters only from
+    # Mandarin's, with zero cross-contamination either way.
+    from conlang_generator.generation.reference_languages import match_profiles
+    korean, mandarin = match_profiles(("Korean", "Mandarin"))
+    korean_onset_only = set(korean.attested_onset_clusters) - set(mandarin.attested_onset_clusters)
+    mandarin_coda_only = set(mandarin.attested_coda_clusters) - set(korean.attested_coda_clusters)
+    mandarin_onset_only = set(mandarin.attested_onset_clusters) - set(korean.attested_onset_clusters)
+    korean_coda_only = set(korean.attested_coda_clusters) - set(mandarin.attested_coda_clusters)
+
+    spec = GenerationSpec(
+        prompt="p", seed=11,
+        traits=TraitProfile(
+            source_languages=("Korean", "Mandarin"),
+            source_language_strictness=1.0,
+            cluster_inventory_strictness=1.0,
+            phonology_onset_source_language_weights=(1.0, 0.0),
+            phonology_coda_source_language_weights=(0.0, 1.0),
+        ),
+    )
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(11), spec)
+    onset = set(structure.allowed_onset_clusters)
+    coda = set(structure.allowed_coda_clusters)
+    assert not onset & mandarin_onset_only
+    assert not coda & korean_coda_only
+    # Not a vacuous assertion: Korean genuinely has its own attested onset
+    # clusters distinct from Mandarin's, so the onset-side assertion above
+    # has real clusters to exclude.
+    assert korean_onset_only
+    # Mandarin's own curated coda data has no clusters at all (see
+    # ReferenceLanguageProfile.max_coda's own docstring) -- this is *why*
+    # a 100%-Mandarin coda legitimately comes out empty, not a silent bug.
+    assert mandarin_coda_only == set()
+    assert coda == set()
+
+
+def test_romanization_source_language_weights_changes_spelling_independently_of_phonology():
+    # Same fixed IPA/lexicon (regenerate_romanization never recoins
+    # words), two opposite romanization-axis weightings -- a real
+    # fraction of entries' own spelling should visibly differ, confirming
+    # the axis override actually reaches romanization_gen, independently
+    # of phonology's own (untouched, still evenly-mixed) weighting.
+    base_spec = GenerationSpec(
+        prompt="p", seed=3,
+        traits=TraitProfile(
+            source_languages=("Korean", "Mongolian"), source_language_strictness=1.0, romanization_mapping_strictness=1.0,
+        ),
+        vocabulary_size=30,
+    )
+    base = generate_language("base", base_spec, FakeLLMClient())
+    leaning_korean = base.model_copy(
+        update={
+            "spec": base.spec.model_copy(
+                update={"traits": base.spec.traits.model_copy(update={"romanization_source_language_weights": (1.0, 0.0)})}
+            )
+        }
+    )
+    leaning_mongolian = base.model_copy(
+        update={
+            "spec": base.spec.model_copy(
+                update={"traits": base.spec.traits.model_copy(update={"romanization_source_language_weights": (0.0, 1.0)})}
+            )
+        }
+    )
+    lang_a = regenerate_romanization("a", leaning_korean, 1.0, FakeLLMClient())
+    lang_b = regenerate_romanization("b", leaning_mongolian, 1.0, FakeLLMClient())
+    spellings_a = [e.romanization for e in lang_a.lexicon.entries]
+    spellings_b = [e.romanization for e in lang_b.lexicon.entries]
+    ipa_a = [e.ipa for e in lang_a.lexicon.entries]
+    ipa_b = [e.ipa for e in lang_b.lexicon.entries]
+    assert ipa_a == ipa_b  # phonology/lexicon content is untouched by this axis
+    assert spellings_a != spellings_b
+
+
+def test_romanization_source_language_weights_defaults_to_a_complete_no_op():
+    base_spec = GenerationSpec(
+        prompt="p", seed=3,
+        traits=TraitProfile(
+            source_languages=("Korean", "Mongolian"), source_language_strictness=1.0, romanization_mapping_strictness=1.0,
+        ),
+        vocabulary_size=20,
+    )
+    base = generate_language("base", base_spec, FakeLLMClient())
+    explicit_empty = base.model_copy(
+        update={
+            "spec": base.spec.model_copy(
+                update={"traits": base.spec.traits.model_copy(update={"romanization_source_language_weights": ()})}
+            )
+        }
+    )
+    lang_a = regenerate_romanization("a", base, 1.0, FakeLLMClient())
+    lang_b = regenerate_romanization("b", explicit_empty, 1.0, FakeLLMClient())
+    assert lang_a.romanization == lang_b.romanization
+    assert [e.romanization for e in lang_a.lexicon.entries] == [e.romanization for e in lang_b.lexicon.entries]

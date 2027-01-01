@@ -849,6 +849,46 @@ def match_profiles_weighted(
     return tuple((profile, weight / total) for profile, weight in matched)
 
 
+def resolve_axis_weights(*candidates: tuple[float, ...]) -> tuple[float, ...]:
+    """First non-empty tuple in ``candidates`` -- the shared "per-axis
+    override, empty means inherit the next-broader scope" fallback chain
+    every ``TraitProfile.*_source_language_weights`` field uses (e.g.
+    ``resolve_axis_weights(traits.romanization_source_language_weights,
+    traits.source_language_weights)``, or a three-deep chain for
+    ``phonology_onset_source_language_weights`` ->
+    ``phonology_source_language_weights`` -> ``source_language_weights``).
+    ``()`` if every candidate is empty -- ``match_profiles_weighted``
+    already treats that as "weight every matched language equally."""
+    for candidate in candidates:
+        if candidate:
+            return candidate
+    return ()
+
+
+def resolve_named_weight_overrides(
+    source_languages: tuple[str, ...], base_weights: tuple[float, ...], overrides: dict[str, float]
+) -> tuple[float, ...]:
+    """``overrides`` (name -> weight) layered on top of ``base_weights``:
+    a name ``overrides`` doesn't mention keeps its own ``base_weights``
+    entry (padded to ``1.0`` past ``base_weights``' own length, the same
+    default ``match_profiles_weighted`` itself uses) -- partial per-axis
+    reweighting without having to restate every language. Raises
+    ``ValueError`` naming any ``overrides`` key not in ``source_languages``:
+    an axis override can only reweight an already-named language, never
+    introduce a new one (unlike ``--source-language`` itself). The single
+    core both the CLI and the web UI's own axis-weight parsing call into,
+    each wrapping this same ``ValueError`` in its own error-reporting
+    convention."""
+    unknown = set(overrides) - set(source_languages)
+    if unknown:
+        raise ValueError(f"unknown source language name(s): {', '.join(sorted(unknown))}")
+    weight_by_name = {
+        name: (base_weights[i] if i < len(base_weights) else 1.0) for i, name in enumerate(source_languages)
+    }
+    weight_by_name.update(overrides)
+    return tuple(weight_by_name[name] for name in source_languages)
+
+
 def blend_toward_reference(
     traits: TraitProfile, weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...], blend_weight: float
 ) -> TraitProfile:

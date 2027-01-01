@@ -74,6 +74,7 @@ from conlang_generator.generation.reference_languages import (
     ReferenceLanguageProfile,
     match_profiles,
     match_profiles_weighted,
+    resolve_axis_weights,
 )
 from conlang_generator.generation.trait_bias import biased_probability
 
@@ -2220,7 +2221,20 @@ def generate_phonology(
 ) -> tuple[PhonemeInventory, SyllableStructure, ToneSystem, WordAccentSystem]:
     traits = spec.traits
     reference_profiles = match_profiles(traits.source_languages)
-    weighted_profiles = match_profiles_weighted(traits.source_languages, traits.source_language_weights)
+    phonology_weights = resolve_axis_weights(traits.phonology_source_language_weights, traits.source_language_weights)
+    weighted_profiles = match_profiles_weighted(traits.source_languages, phonology_weights)
+    onset_weighted_profiles = match_profiles_weighted(
+        traits.source_languages,
+        resolve_axis_weights(traits.phonology_onset_source_language_weights, phonology_weights),
+    )
+    nucleus_weighted_profiles = match_profiles_weighted(
+        traits.source_languages,
+        resolve_axis_weights(traits.phonology_nucleus_source_language_weights, phonology_weights),
+    )
+    coda_weighted_profiles = match_profiles_weighted(
+        traits.source_languages,
+        resolve_axis_weights(traits.phonology_coda_source_language_weights, phonology_weights),
+    )
     consonant_symbol_pool = tuple(c.ipa for c in ALL_CONSONANTS)
     vowel_symbol_pool = tuple(v.ipa for v in ALL_VOWELS)
     # A pseudo reference profile inferred from the user's own seed words'
@@ -2240,7 +2254,11 @@ def generate_phonology(
     # meant to bias phonology); values between scale the pull down.
     if seed_structural is not None and traits.examples_source_weight > 0.0:
         seed_profile, seed_weight = seed_structural
-        weighted_profiles = weighted_profiles + ((seed_profile, seed_weight * traits.examples_source_weight),)
+        seed_entry = (seed_profile, seed_weight * traits.examples_source_weight)
+        weighted_profiles = weighted_profiles + (seed_entry,)
+        onset_weighted_profiles = onset_weighted_profiles + (seed_entry,)
+        nucleus_weighted_profiles = nucleus_weighted_profiles + (seed_entry,)
+        coda_weighted_profiles = coda_weighted_profiles + (seed_entry,)
     # Per-symbol combined weight across every contributing profile, summed
     # and capped at 1.0 -- the weighted stand-in for what used to be a flat
     # `reference_symbols: frozenset[str]` membership test. `_reference_
@@ -2323,9 +2341,9 @@ def generate_phonology(
     # one every matched profile agrees on; at a single matched profile
     # (weight 1.0) this reproduces the old flat `strictness` roll exactly.
     excluded_onset_consonants: tuple[str, ...] = ()
-    if weighted_profiles and strictness > 0.0:
+    if onset_weighted_profiles and strictness > 0.0:
         restricted_onset_weight: dict[str, float] = {}
-        for profile, weight in weighted_profiles:
+        for profile, weight in onset_weighted_profiles:
             for symbol in profile.restricted_onset_consonants:
                 if symbol in consonant_symbols:
                     restricted_onset_weight[symbol] = min(1.0, restricted_onset_weight.get(symbol, 0.0) + weight)
@@ -2337,18 +2355,26 @@ def generate_phonology(
     if excluded_onset_consonants:
         onset_pairs = tuple(p for p in onset_pairs if p[0] not in excluded_onset_consonants and p[1] not in excluded_onset_consonants)
     if reference_profiles and cluster_strictness > 0.0:
-        # Attested-cluster whitelisting: a plain union regardless of
-        # weight, same "a permissive floor doesn't weight down" rule
-        # `_resolve_pair_restriction`'s own whitelist branch documents.
-        attested_onset_clusters = frozenset().union(*(p.attested_onset_clusters for p, _ in weighted_profiles))
+        # Attested-cluster whitelisting: a plain union across every
+        # *onset*-weighted profile with nonzero weight -- a language whose
+        # onset weight excludes a matched profile entirely (e.g. 0.0) never
+        # admits that profile's own attested onset clusters, so `phonology_
+        # onset_source_language_weights` actually has teeth on cluster
+        # *identity*, not just sampling frequency. Among profiles that do
+        # have nonzero weight, a permissive floor still doesn't weight
+        # down further -- same rule `_resolve_pair_restriction`'s own
+        # whitelist branch documents.
+        attested_onset_clusters = frozenset().union(
+            *(p.attested_onset_clusters for p, w in onset_weighted_profiles if w > 0.0)
+        )
         onset_pairs = sonority.with_attested(onset_pairs, tuple(sorted(attested_onset_clusters)), consonants)
         if excluded_onset_consonants:
             onset_pairs = tuple(p for p in onset_pairs if p[0] not in excluded_onset_consonants and p[1] not in excluded_onset_consonants)
         onset_pairs = sonority.grade_against_attested(rng, onset_pairs, tuple(attested_onset_clusters), cluster_strictness)
     onset_cluster_probability = 0.5
-    if weighted_profiles:
+    if onset_weighted_profiles:
         weighted_allows_onset_cluster = min(
-            1.0, sum(weight for profile, weight in weighted_profiles if profile.max_onset >= 2)
+            1.0, sum(weight for profile, weight in onset_weighted_profiles if profile.max_onset >= 2)
         )
         onset_cluster_probability = 0.1 + weighted_allows_onset_cluster * (0.85 - 0.1)
         if cluster_strictness > 0.0:
@@ -2362,9 +2388,9 @@ def generate_phonology(
     )
 
     coda_weights = list(_CODA_PROFILE_WEIGHTS)
-    if weighted_profiles:
+    if coda_weighted_profiles:
         coda_profile_weight: dict[str, float] = {}
-        for profile, weight in weighted_profiles:
+        for profile, weight in coda_weighted_profiles:
             coda_profile_weight[profile.coda_profile] = min(1.0, coda_profile_weight.get(profile.coda_profile, 0.0) + weight)
         coda_weights = [
             w * (1 + 3 * coda_profile_weight.get(category, 0.0)) for category, w in zip(_CODA_PROFILES, coda_weights)
@@ -2390,9 +2416,9 @@ def generate_phonology(
     # curated-restricted sonorant would otherwise still slip through the
     # "sonorant" branch's own `_sonorant_or_glottal_symbols` whitelist.
     restricted_coda: frozenset[str] = frozenset()
-    if weighted_profiles and strictness > 0.0:
+    if coda_weighted_profiles and strictness > 0.0:
         restricted_coda_weight: dict[str, float] = {}
-        for profile, weight in weighted_profiles:
+        for profile, weight in coda_weighted_profiles:
             for symbol in profile.restricted_coda_consonants:
                 if symbol in consonant_symbols:
                     restricted_coda_weight[symbol] = min(1.0, restricted_coda_weight.get(symbol, 0.0) + weight)
@@ -2421,9 +2447,11 @@ def generate_phonology(
         # deterministic-false behavior exactly for that (by far the most
         # common) case.
         devoicing_exempt = {
-            s for profile, _ in weighted_profiles if profile.coda_devoicing for s in profile.coda_devoicing_exempt
+            s for profile, _ in coda_weighted_profiles if profile.coda_devoicing for s in profile.coda_devoicing_exempt
         }
-        if weighted_profiles and rng.random() < _reference_clamp(0.0, weighted_profiles, "coda_devoicing", strictness):
+        if coda_weighted_profiles and rng.random() < _reference_clamp(
+            0.0, coda_weighted_profiles, "coda_devoicing", strictness
+        ):
             devoiced = tuple(
                 c.ipa
                 for c in consonants
@@ -2449,7 +2477,11 @@ def generate_phonology(
             )
         coda_pairs = sonority.exclude_final(sonority.legal_coda_pairs(consonants), excluded_coda_consonants)
         if reference_profiles and cluster_strictness > 0.0:
-            attested_coda_clusters = frozenset().union(*(p.attested_coda_clusters for p, _ in weighted_profiles))
+            # Same weight>0 filter as the onset attestation union above --
+            # see its own comment for why.
+            attested_coda_clusters = frozenset().union(
+                *(p.attested_coda_clusters for p, w in coda_weighted_profiles if w > 0.0)
+            )
             coda_pairs = sonority.exclude_final(
                 sonority.with_attested(coda_pairs, tuple(sorted(attested_coda_clusters)), consonants),
                 excluded_coda_consonants,
@@ -2462,7 +2494,9 @@ def generate_phonology(
         # clusters exist at all (see ReferenceLanguageProfile.max_coda's
         # own docstring for the real Thai bug this fixes).
         coda_cluster_probability = 0.3
-        curated_max_coda_weighted = [(p.max_coda, weight) for p, weight in weighted_profiles if p.max_coda is not None]
+        curated_max_coda_weighted = [
+            (p.max_coda, weight) for p, weight in coda_weighted_profiles if p.max_coda is not None
+        ]
         if curated_max_coda_weighted:
             weighted_allows_coda_cluster = min(
                 1.0, sum(weight for max_coda_value, weight in curated_max_coda_weighted if max_coda_value >= 2)
@@ -2497,29 +2531,29 @@ def generate_phonology(
         else tuple(c for c in consonant_symbols if c not in excluded_coda_consonants)
     )
     onset_symbol_multipliers = _resolve_position_multipliers(
-        onset_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "onset_frequency_tiers"
+        onset_legal_symbols, onset_weighted_profiles, phoneme_frequency_strictness, "onset_frequency_tiers"
     )
     onset_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
-        onset_legal_symbols, onset_symbol_multipliers, ALL_CONSONANTS, weighted_profiles,
+        onset_legal_symbols, onset_symbol_multipliers, ALL_CONSONANTS, onset_weighted_profiles,
         "onset_frequency_tiers", phoneme_character_frequency_strictness, _CONSONANT_MARKED_AXES,
     )
     nucleus_symbol_multipliers = _resolve_position_multipliers(
-        vowel_symbols_for_pairs, weighted_profiles, phoneme_frequency_strictness, "nucleus_frequency_tiers"
+        vowel_symbols_for_pairs, nucleus_weighted_profiles, phoneme_frequency_strictness, "nucleus_frequency_tiers"
     )
     nucleus_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
-        vowel_symbols_for_pairs, nucleus_symbol_multipliers, ALL_VOWELS, weighted_profiles,
+        vowel_symbols_for_pairs, nucleus_symbol_multipliers, ALL_VOWELS, nucleus_weighted_profiles,
         "nucleus_frequency_tiers", phoneme_character_frequency_strictness, _VOWEL_MARKED_AXES,
     )
     coda_symbol_multipliers = _resolve_position_multipliers(
-        coda_legal_symbols, weighted_profiles, phoneme_frequency_strictness, "coda_frequency_tiers"
+        coda_legal_symbols, coda_weighted_profiles, phoneme_frequency_strictness, "coda_frequency_tiers"
     )
     coda_symbol_multipliers = _apply_phoneme_character_frequency_strictness(
-        coda_legal_symbols, coda_symbol_multipliers, ALL_CONSONANTS, weighted_profiles,
+        coda_legal_symbols, coda_symbol_multipliers, ALL_CONSONANTS, coda_weighted_profiles,
         "coda_frequency_tiers", phoneme_character_frequency_strictness, _CONSONANT_MARKED_AXES,
     )
 
     final_only = tuple(
-        s for profile, weight in weighted_profiles if weight * strictness >= 0.5
+        s for profile, weight in coda_weighted_profiles if weight * strictness >= 0.5
         for s in profile.restricted_final_coda_consonants if s in consonant_symbols
     )
     if final_only:
@@ -2567,11 +2601,11 @@ def generate_phonology(
         onset_ok = lambda t: not any(s in excluded_onset_consonants for s in t)
         coda_ok = lambda t: t[-1] not in excluded_coda_consonants and t[-1] not in restricted_coda
         if max_onset >= 2:
-            onset_triples = _keep([p.attested_onset_triples for p, _ in weighted_profiles], onset_ok)
-            onset_quads = _keep([p.attested_onset_quads for p, _ in weighted_profiles], onset_ok)
+            onset_triples = _keep([p.attested_onset_triples for p, w in onset_weighted_profiles if w > 0.0], onset_ok)
+            onset_quads = _keep([p.attested_onset_quads for p, w in onset_weighted_profiles if w > 0.0], onset_ok)
         if max_coda >= 2:
-            coda_triples = _keep([p.attested_coda_triples for p, _ in weighted_profiles], coda_ok)
-            coda_quads = _keep([p.attested_coda_quads for p, _ in weighted_profiles], coda_ok)
+            coda_triples = _keep([p.attested_coda_triples for p, w in coda_weighted_profiles if w > 0.0], coda_ok)
+            coda_quads = _keep([p.attested_coda_quads for p, w in coda_weighted_profiles if w > 0.0], coda_ok)
 
     # Roadmap section 2's "Identity" level, the genuinely new piece:
     # `cluster_frequency_strictness` biases each legal cluster's own
@@ -2584,10 +2618,10 @@ def generate_phonology(
     # identity (real "st" and "sk" get the same weight today if "s"/"t"/"k"
     # happen to share a prevalence, even though real "st" is far commoner).
     onset_cluster_multipliers = _resolve_cluster_multipliers(
-        allowed_onset_clusters + onset_triples + onset_quads, weighted_profiles, cluster_frequency_strictness, "onset",
+        allowed_onset_clusters + onset_triples + onset_quads, onset_weighted_profiles, cluster_frequency_strictness, "onset",
     )
     coda_cluster_multipliers = _resolve_cluster_multipliers(
-        allowed_coda_clusters + coda_triples + coda_quads, weighted_profiles, cluster_frequency_strictness, "coda",
+        allowed_coda_clusters + coda_triples + coda_quads, coda_weighted_profiles, cluster_frequency_strictness, "coda",
     )
 
     # Explicit per-symbol overrides, applied last so they win outright over

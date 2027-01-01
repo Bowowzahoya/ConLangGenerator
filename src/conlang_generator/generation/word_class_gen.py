@@ -40,7 +40,11 @@ from conlang_generator.core.phonology import PhonemeInventory, SyllableStructure
 from conlang_generator.core.romanization import STRESS_MARK, WORD_ACCENT_MARK
 from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.generation import ipa_tokenizer, phoneme_fit, phonology_gen, word_builder
-from conlang_generator.generation.reference_languages import match_profiles, match_profiles_weighted
+from conlang_generator.generation.reference_languages import (
+    match_profiles,
+    match_profiles_weighted,
+    resolve_axis_weights,
+)
 from conlang_generator.generation.trait_bias import biased_probability
 
 _ALL_PARTS_OF_SPEECH = tuple(PartOfSpeech)
@@ -210,7 +214,9 @@ def generate_word_classes(
     otherwise gate any of this module's own reference-adoption logic."""
     traits = spec.traits
     reference_profiles = match_profiles(traits.source_languages)
-    weighted_profiles = match_profiles_weighted(traits.source_languages, traits.source_language_weights)
+    weighted_profiles = match_profiles_weighted(
+        traits.source_languages, resolve_axis_weights(traits.word_class_source_language_weights, traits.source_language_weights)
+    )
     strictness = traits.source_language_strictness if reference_profiles else 0.0
 
     classes: list[WordClass] = []

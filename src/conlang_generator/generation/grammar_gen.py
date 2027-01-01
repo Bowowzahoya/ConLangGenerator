@@ -55,6 +55,7 @@ from conlang_generator.generation.reference_languages import (
     ReferenceLanguageProfile,
     match_profiles,
     match_profiles_weighted,
+    resolve_axis_weights,
 )
 from conlang_generator.generation.trait_bias import biased_probability
 
@@ -124,7 +125,9 @@ def _boolean_reference_bias(
 def generate_grammar(rng: random.Random, spec: GenerationSpec) -> GrammarProfile:
     traits = spec.traits
     reference_profiles = match_profiles(traits.source_languages)
-    weighted_profiles = match_profiles_weighted(traits.source_languages, traits.source_language_weights)
+    weighted_profiles = match_profiles_weighted(
+        traits.source_languages, resolve_axis_weights(traits.grammar_source_language_weights, traits.source_language_weights)
+    )
     strictness = traits.source_language_strictness if reference_profiles else 0.0
 
     # Weighted-union, not a flat cross-linguistic-frequency roll: a

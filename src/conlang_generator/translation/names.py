@@ -27,7 +27,7 @@ from conlang_generator.core.lexicon import LexicalEntry, PartOfSpeech
 from conlang_generator.core.romanization import apply_grammatical_spelling
 from conlang_generator.core.spec import SeedExample
 from conlang_generator.generation import phoneme_fit
-from conlang_generator.generation.reference_languages import match_profiles_weighted
+from conlang_generator.generation.reference_languages import match_profiles_weighted, resolve_axis_weights
 from conlang_generator.generation.seed_examples import resolve_seed_examples
 from conlang_generator.llm.base import LLMClient
 
@@ -46,7 +46,11 @@ def resolve_foreign_names(language: Language) -> str:
     if traits.requested_foreign_names in ("keep", "adapt"):
         return traits.requested_foreign_names
     votes = {"keep": 0.0, "adapt": 0.0}
-    for profile, weight in match_profiles_weighted(traits.source_languages, traits.source_language_weights):
+    weighted_profiles = match_profiles_weighted(
+        traits.source_languages,
+        resolve_axis_weights(traits.foreign_name_source_language_weights, traits.source_language_weights),
+    )
+    for profile, weight in weighted_profiles:
         if profile.foreign_name_handling in votes:
             votes[profile.foreign_name_handling] += weight
     return "adapt" if votes["adapt"] > votes["keep"] else "keep"

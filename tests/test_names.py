@@ -96,6 +96,34 @@ def test_the_classifiers_own_reading_sits_between_the_explicit_override_and_the_
     assert names.resolve_foreign_names(explicit_wins) == "adapt"
 
 
+def test_foreign_name_source_language_weights_overrides_the_global_mix():
+    # Dutch votes "keep", Mandarin votes "adapt" -- with no override, an
+    # even split ties and falls back to "keep" (votes["adapt"] >
+    # votes["keep"] is False on a tie); overriding the foreign-name axis
+    # toward Mandarin alone flips the vote to "adapt" without touching
+    # phonology's own even split.
+    tied = _language(traits=TraitProfile(source_languages=("Dutch", "Mandarin"), source_language_strictness=0.5))
+    assert names.resolve_foreign_names(tied) == "keep"
+    leaning_mandarin = _language(
+        traits=TraitProfile(
+            source_languages=("Dutch", "Mandarin"),
+            source_language_strictness=0.5,
+            foreign_name_source_language_weights=(0.0, 1.0),
+        )
+    )
+    assert names.resolve_foreign_names(leaning_mandarin) == "adapt"
+
+
+def test_foreign_name_source_language_weights_defaults_to_a_complete_no_op():
+    plain = _language(traits=TraitProfile(source_languages=("Mandarin",), source_language_strictness=0.5))
+    explicit_empty = _language(
+        traits=TraitProfile(
+            source_languages=("Mandarin",), source_language_strictness=0.5, foreign_name_source_language_weights=(),
+        )
+    )
+    assert names.resolve_foreign_names(plain) == names.resolve_foreign_names(explicit_empty)
+
+
 def test_a_name_is_reused_not_regenerated_including_after_save_and_reload(tmp_path):
     language = _language(foreign_names="adapt")
     first = translate_to_conlang("I see Bruno", language, FakeLLMClient())

@@ -545,3 +545,56 @@ def test_generate_word_classes_full_strictness_makes_frances_own_classes_near_ce
         if verb_classes == {"-er verbs", "-ir verbs", "-re verbs"}:
             hits += 1
     assert hits / n > 0.9
+
+
+def test_word_class_source_language_weights_overrides_which_matched_language_wins():
+    # French curates 3 verb classes; German curates exactly one
+    # ("-en verbs", prevalence 1.0) for the same POS. Each matched
+    # profile's own classes adopt via an *independent* roll whose
+    # baseline (weight 0.0, the neutral "no strictness pull" case) is a
+    # fixed 0.7 (`_REFERENCE_ADOPTION_RATE`) regardless of weight -- so
+    # weighting a language toward 0.0 doesn't suppress it outright, only
+    # removes its own certainty pull. The axis's real, testable effect is
+    # therefore comparative: French's own classes should turn up far more
+    # often when the axis leans French than when it leans German.
+    inventory, structure = _inventory(), _structure()
+
+    def _french_present_rate(word_class_weights):
+        hits, n = 0, 60
+        for seed in range(n):
+            spec = GenerationSpec(
+                prompt="p", seed=seed,
+                traits=TraitProfile(
+                    source_languages=("French", "German"), source_language_strictness=1.0,
+                    word_class_source_language_weights=word_class_weights,
+                ),
+            )
+            classes, _ = word_class_gen.generate_word_classes(
+                random.Random(seed), spec, inventory, structure, False, MorphologicalType.FUSIONAL
+            )
+            verb_classes = {c.name for c in classes if c.pos is PartOfSpeech.VERB}
+            hits += {"-er verbs", "-ir verbs", "-re verbs"} <= verb_classes
+        return hits / n
+
+    leaning_french = _french_present_rate((1.0, 0.0))
+    leaning_german = _french_present_rate((0.0, 1.0))
+    assert leaning_french > 0.9
+    assert leaning_french - leaning_german > 0.15
+
+
+def test_word_class_source_language_weights_defaults_to_a_complete_no_op():
+    inventory, structure = _inventory(), _structure()
+    for seed in range(10):
+        plain_spec = GenerationSpec(
+            prompt="p", seed=seed, traits=TraitProfile(source_languages=("French",), source_language_strictness=1.0)
+        )
+        explicit_spec = plain_spec.model_copy(
+            update={"traits": plain_spec.traits.model_copy(update={"word_class_source_language_weights": ()})}
+        )
+        plain = word_class_gen.generate_word_classes(
+            random.Random(seed), plain_spec, inventory, structure, False, MorphologicalType.FUSIONAL
+        )
+        explicit = word_class_gen.generate_word_classes(
+            random.Random(seed), explicit_spec, inventory, structure, False, MorphologicalType.FUSIONAL
+        )
+        assert plain == explicit

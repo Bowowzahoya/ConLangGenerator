@@ -302,6 +302,48 @@ def test_generate_reports_source_language_weights_in_the_saved_spec(client):
     assert weight_by_name["German"] == 0.2
 
 
+def test_generate_applies_axis_source_language_weights_to_the_saved_spec(client):
+    # The web equivalent of the CLI's own repeatable
+    # --<axis>-source-language-weight NAME=VALUE flags -- confirms an
+    # axis-specific override reaches the saved language's own traits,
+    # independently of the shared source_language_weights field.
+    client.post(
+        "/api/generate",
+        json={
+            "prompt": "p", "name": "Axis Weighted", "seed": 3, "llm": "fake",
+            "source_languages": [{"name": "Korean", "weight": 0.5}, {"name": "Mongolian", "weight": 0.5}],
+            "axis_source_language_weights": {
+                "phonology_onset": {"Korean": 0.9, "Mongolian": 0.1},
+                "romanization": {"Korean": 0.1, "Mongolian": 0.9},
+            },
+        },
+    )
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    language = YamlLanguageRepository(webui_app.LANGUAGES_DIR).load("axis-weighted")
+    traits = language.spec.traits
+    onset_by_name = dict(zip(traits.source_languages, traits.phonology_onset_source_language_weights))
+    romanization_by_name = dict(zip(traits.source_languages, traits.romanization_source_language_weights))
+    assert onset_by_name == {"Korean": 0.9, "Mongolian": 0.1}
+    assert romanization_by_name == {"Korean": 0.1, "Mongolian": 0.9}
+    # An axis left out of the request must stay untouched (empty -- still
+    # inheriting source_language_weights), not silently defaulted to
+    # something else.
+    assert traits.grammar_source_language_weights == ()
+
+
+def test_generate_rejects_an_unknown_axis_name_in_axis_source_language_weights(client):
+    response = client.post(
+        "/api/generate",
+        json={
+            "prompt": "p", "name": "Axis Bad", "seed": 1, "llm": "fake",
+            "source_languages": [{"name": "Korean", "weight": 1.0}],
+            "axis_source_language_weights": {"not_a_real_axis": {"Korean": 1.0}},
+        },
+    )
+    assert response.status_code == 400
+
+
 def test_generate_applies_trait_overrides(client):
     # The web equivalent of the CLI's own repeatable --trait NAME=VALUE.
     body = client.post(

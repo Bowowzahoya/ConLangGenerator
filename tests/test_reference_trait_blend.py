@@ -96,6 +96,61 @@ def test_high_strictness_japanese_source_nudges_social_hierarchy_without_an_over
     assert body["traits"]["social_hierarchy"] > 0.5
 
 
+def test_typological_trait_axis_weight_picks_which_source_language_the_blend_follows(tmp_path, monkeypatch):
+    # Icelandic curates typical_contact_intensity at -0.8, Swahili at 0.85
+    # -- an even global split would average the two, but overriding the
+    # typological_trait axis toward one or the other should snap the
+    # blended reading toward that language's own curated value instead.
+    client = _client(tmp_path, monkeypatch)
+
+    def _blended_contact_intensity(axis_weights):
+        response = client.post(
+            "/api/generate",
+            json={
+                "prompt": "a plain language", "name": "blend-axis-test", "seed": 1, "llm": "fake",
+                "vocabulary_size": 10,
+                "source_languages": [{"name": "Icelandic", "weight": 0.5}, {"name": "Swahili", "weight": 0.5}],
+                "strictness": 1.0,
+                "axis_source_language_weights": {"typological_trait": axis_weights},
+            },
+        )
+        assert response.status_code == 200
+        return response.json()["traits"]["contact_intensity"]
+
+    leaning_icelandic = _blended_contact_intensity({"Icelandic": 1.0, "Swahili": 0.0})
+    leaning_swahili = _blended_contact_intensity({"Icelandic": 0.0, "Swahili": 1.0})
+    assert leaning_icelandic < -0.5
+    assert leaning_swahili > 0.5
+
+
+def test_unknown_axis_name_in_axis_source_language_weights_is_rejected(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/generate",
+        json={
+            "prompt": "a plain language", "name": "blend-axis-bad", "seed": 1, "llm": "fake",
+            "vocabulary_size": 10,
+            "source_languages": [{"name": "Japanese", "weight": 1.0}],
+            "axis_source_language_weights": {"not_a_real_axis": {"Japanese": 1.0}},
+        },
+    )
+    assert response.status_code == 400
+
+
+def test_unknown_language_name_in_axis_source_language_weights_is_rejected(tmp_path, monkeypatch):
+    client = _client(tmp_path, monkeypatch)
+    response = client.post(
+        "/api/generate",
+        json={
+            "prompt": "a plain language", "name": "blend-axis-bad-lang", "seed": 1, "llm": "fake",
+            "vocabulary_size": 10,
+            "source_languages": [{"name": "Japanese", "weight": 1.0}],
+            "axis_source_language_weights": {"romanization": {"Klingon": 1.0}},
+        },
+    )
+    assert response.status_code == 400
+
+
 def test_explicit_trait_override_still_wins_over_the_blend(tmp_path, monkeypatch):
     client = _client(tmp_path, monkeypatch)
     response = client.post(

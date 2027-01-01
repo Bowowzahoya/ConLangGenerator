@@ -11747,3 +11747,88 @@ clean case; the approximate flag fires on the real "nwátum"/"nuádum" regressio
 `tests/test_webui.py` gained a dedicated test confirming the API wires both new fields through
 end-to-end on a real generated language. Full existing `tests/test_webui.py` suite re-run clean (74
 passed, 3 skipped) after the change.
+
+## Per-axis source-language weights
+
+**Motivation**: `traits.source_language_weights` is one shared relative-weight tuple, read by every
+mechanism that matches source languages against `reference_languages` -- phonology, romanization,
+grammar typology, word classes, real-word borrowing, syllable splicing, the typological-trait nudge
+(`blend_toward_reference`), and foreign-name handling. Each already independently calls
+`match_profiles_weighted(traits.source_languages, traits.source_language_weights)` and makes its own
+weighted-random decisions, so a sound's existence and its spelling can already trace to different
+source languages -- but there was no way to bias *which* language dominates differently per mechanism
+(romanization leaning Mongolian while phonology leans Korean, for instance). Direct user request, with
+an explicit further split requested for phonology: onset, nucleus and coda leaning toward different
+source languages independently (e.g. Korean onsets, Chinese codas). Historical sound change/contact
+(`sound_change.evolve_language`, `--evolve-from`, the web UI's evolve step) is explicitly out of scope
+-- every other per-axis dial in this project is fresh-generation only, and evolve already lets a user
+pick a fresh contact-language mix per call.
+
+**Mechanism**: 11 new `TraitProfile` fields (`core/traits.py`), each `tuple[float, ...] = ()`:
+`phonology_source_language_weights`, `phonology_onset_source_language_weights`, `phonology_nucleus_
+source_language_weights`, `phonology_coda_source_language_weights`, `romanization_source_language_
+weights`, `grammar_source_language_weights`, `word_class_source_language_weights`, `real_word_source_
+language_weights`, `syllable_splice_source_language_weights`, `typological_trait_source_language_
+weights`, `foreign_name_source_language_weights`. Empty (the default) means "inherit from the next-
+broader scope" -- resolved by a new shared helper (`reference_languages.resolve_axis_weights(*candidates)`,
+beside `match_profiles_weighted`), which returns the first non-empty tuple in a fallback chain. The
+onset/nucleus/coda fields fall back through `phonology_source_language_weights` before reaching
+`source_language_weights`; every other axis falls back directly. Every existing `match_profiles_
+weighted(traits.source_languages, traits.source_language_weights)` call site for a non-phonology axis
+became `match_profiles_weighted(traits.source_languages, resolve_axis_weights(traits.<axis>_source_
+language_weights, traits.source_language_weights))`. `phonology_gen.generate_phonology` instead
+computes four weighted-profile tuples up front (`weighted_profiles` for whole-language facts,
+`onset_weighted_profiles`, `nucleus_weighted_profiles`, `coda_weighted_profiles`) and threads the
+position-scoped ones into that position's own blocks only: restricted-consonant resolution, cluster
+attestation/probability, and position-/cluster-frequency multipliers. Cross-position mechanisms (onset+
+nucleus, nucleus+coda, coda+next-onset boundary restrictions) and whole-language facts (overall
+inventory membership/size, tone, stress, syllable-border rule selection, vowel-harmony/word-accent
+clamps) stay on the whole-phonology `weighted_profiles` -- they inherently span more than one position,
+so splitting them onto one position's weight would be arbitrary.
+
+**Fixed alongside this** (not a new dial, a pre-existing gap this feature would otherwise have made
+visible): the onset/coda attested-cluster-*identity* union (`frozenset().union(*(p.attested_onset_
+clusters for p, _ in weighted_profiles))`) ignored weight entirely -- every matched profile's clusters
+were unioned in regardless of how small its weight was. An onset weighted 100% toward one language
+would still have admitted another matched language's attested onset clusters. Fixed by filtering to
+`weight > 0.0` profiles in that union, at both the pair-level and the triple/quad-level sites, using
+each block's own position-scoped weighted-profiles tuple. Verified concretely: `source_languages=
+("Korean", "Mandarin")`, `phonology_onset_source_language_weights=(1.0, 0.0)`, `phonology_coda_source_
+language_weights=(0.0, 1.0)` at full strictness produces onset clusters strictly within Korean's own
+attested set and an empty coda-cluster set (Mandarin's own curated profile has no real coda clusters at
+all) -- `tests/test_phonology_realism.py`.
+
+**Not every mechanism treats weight 0.0 as exclusion** -- this matters for anyone adding a new axis or
+reasoning about one of the existing ones. Mechanisms built as a pure weighted sum/average (the phonology
+cluster-identity fix above; `blend_toward_reference`'s per-field weighted average; `real_words.plan_
+real_words`'s `rng.choices` pick among curated profiles) genuinely exclude a weight-0.0 profile. But
+mechanisms built as an *independent per-profile roll scaled by strictness x weight* (word_class_gen's own
+per-POS class adoption, `romanization_gen`'s per-candidate convention rolls) have a fixed, strictness-
+independent baseline probability at weight 0.0 -- the weight only removes that profile's own certainty
+*pull*, it doesn't suppress the roll to zero. Both are legitimate, pre-existing shapes this feature
+inherits rather than changes; `tests/test_word_class_gen.py`'s own axis test asserts a *comparative*
+effect (which language's classes turn up more often) rather than near-certain exclusion, for exactly
+this reason.
+
+**CLI** (`cli/main.py`): one new repeatable `--<axis>-source-language-weight NAME=VALUE` flag per axis
+(11 total, e.g. `--phonology-onset-source-language-weight Korean=0.9`). `_parse_axis_weight_overrides`
+wraps the shared `resolve_named_weight_overrides` core (also in `reference_languages/__init__.py`,
+beside `resolve_axis_weights`) with CLI-style `typer.echo`/`typer.Exit` error reporting; `NAME` must
+already be one of `--source-language`'s own names (an axis override reweights, never introduces, a
+language).
+
+**Web UI** (`webui/app.py`): `GenerateRequest.axis_source_language_weights: dict[str, dict[str, float]]`
+(axis name -> `{language_name: weight}`), validated against a fixed `AXIS_SOURCE_LANGUAGE_WEIGHT_FIELDS`
+allowlist (400 on an unknown axis name) and resolved per axis via `resolve_named_weight_overrides` (400
+on an unknown language name) after `traits.source_languages` is final (post-classifier), mirroring how
+`trait_overrides` is already validated and applied.
+
+**Verified**: `tests/test_reference_languages.py` (resolver unit tests plus a grammar-axis end-to-end
+test on `generate_grammar`), `tests/test_phonology_realism.py` (onset/coda cluster-identity split, plus
+a romanization-axis test showing `regenerate_romanization` produces different spellings for the same
+fixed IPA under opposite weightings), `tests/test_word_class_gen.py`, `tests/test_real_words.py`,
+`tests/test_syllable_splice.py`, `tests/test_names.py` (foreign-name axis), `tests/test_reference_trait_
+blend.py` (typological-trait axis via a real curated-value difference, Icelandic vs. Swahili's own
+`typical_contact_intensity`), `tests/test_webui.py` and `tests/test_cli.py` (`_parse_axis_weight_
+overrides` directly) -- each axis gets both an effect test and a no-op test confirming an unset override
+reproduces the global-weight behavior exactly.

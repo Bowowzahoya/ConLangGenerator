@@ -61,6 +61,8 @@ from conlang_generator.generation.reference_languages import (
     lexicon_audit,
     match_profiles_weighted,
     real_lexicon,
+    resolve_axis_weights,
+    resolve_named_weight_overrides,
 )
 from conlang_generator.generation.reference_languages.sound_provenance import (
     word_romanization_provenance,
@@ -93,6 +95,23 @@ from conlang_generator.translation.translator import translate_to_conlang, trans
 CACHE_DIR = Path(".cache")
 LANGUAGES_DIR = Path("conlangs")
 STATIC_DIR = Path(__file__).parent / "static"
+
+AXIS_SOURCE_LANGUAGE_WEIGHT_FIELDS: dict[str, str] = {
+    "phonology": "phonology_source_language_weights",
+    "phonology_onset": "phonology_onset_source_language_weights",
+    "phonology_nucleus": "phonology_nucleus_source_language_weights",
+    "phonology_coda": "phonology_coda_source_language_weights",
+    "romanization": "romanization_source_language_weights",
+    "grammar": "grammar_source_language_weights",
+    "word_class": "word_class_source_language_weights",
+    "real_word": "real_word_source_language_weights",
+    "syllable_splice": "syllable_splice_source_language_weights",
+    "typological_trait": "typological_trait_source_language_weights",
+    "foreign_name": "foreign_name_source_language_weights",
+}
+"""Short web-request axis name -> the `TraitProfile` `*_source_language_
+weights` field it resolves to -- the one allowlist `GenerateRequest.axis_
+source_language_weights` keys are checked against."""
 
 app = FastAPI(title="ConLangGenerator")
 
@@ -447,6 +466,21 @@ class GenerateRequest(BaseModel):
     -- key one of ``ScriptTraits.model_fields``, value -1.0..1.0,
     overriding that dial's own seeded roll. Only takes effect when a
     script is actually generated (see ``own_script``)."""
+    axis_source_language_weights: dict[str, dict[str, float]] = {}
+    """Per-axis override of ``source_languages``' own relative weights --
+    the web equivalent of the CLI's own repeatable ``--<axis>-source-
+    language-weight NAME=VALUE`` flags. Key one of ``AXIS_SOURCE_LANGUAGE_
+    WEIGHT_FIELDS`` (e.g. ``"romanization"``, ``"phonology_onset"``);
+    value a ``{language_name: weight}`` dict layered on top of this
+    language's own final ``source_languages`` weights (explicit
+    ``source_languages`` above, else the prompt classifier's own
+    inferred set) -- a name not mentioned keeps its global weight -- via
+    ``reference_languages.resolve_named_weight_overrides``; naming a
+    language outside that final set 400s. Lets e.g. phonology lean one
+    named language while
+    romanization leans another, or (via ``phonology_onset``/``_nucleus``/
+    ``_coda``) onset and coda lean different languages within phonology
+    itself."""
 
 
 class TranslateRequest(BaseModel):
@@ -843,6 +877,13 @@ def generate(request: GenerateRequest) -> dict:
         raise HTTPException(
             status_code=400, detail=f"script_trait_overrides values out of range for their own dial: {script_out_of_range}"
         )
+    unknown_axes = set(request.axis_source_language_weights) - set(AXIS_SOURCE_LANGUAGE_WEIGHT_FIELDS)
+    if unknown_axes:
+        raise HTTPException(
+            status_code=400,
+            detail=f"axis_source_language_weights has unknown axis name(s): {', '.join(sorted(unknown_axes))}; "
+            f"valid axes are {', '.join(sorted(AXIS_SOURCE_LANGUAGE_WEIGHT_FIELDS))}",
+        )
 
     forced_orthography = OrthographyForce(
         style=request.orthography_style,
@@ -868,6 +909,12 @@ def generate(request: GenerateRequest) -> dict:
         traits = traits.model_copy(update={"source_language_strictness": request.strictness})
     if request.word_strictness is not None:
         traits = traits.model_copy(update={"source_word_strictness": request.word_strictness})
+    for axis, overrides in request.axis_source_language_weights.items():
+        try:
+            resolved = resolve_named_weight_overrides(traits.source_languages, traits.source_language_weights, overrides)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"axis_source_language_weights[{axis!r}]: {exc}") from exc
+        traits = traits.model_copy(update={AXIS_SOURCE_LANGUAGE_WEIGHT_FIELDS[axis]: resolved})
     # Grading reference languages on worldbuilding traits: nudges the
     # classifier's own trait reading toward whatever matched source
     # language(s) have curated as their own typical reading -- reuses
@@ -875,7 +922,11 @@ def generate(request: GenerateRequest) -> dict:
     # dial (see blend_toward_reference's own docstring). Applied before
     # trait_overrides so an explicit override always wins outright.
     traits = blend_toward_reference(
-        traits, match_profiles_weighted(traits.source_languages, traits.source_language_weights),
+        traits,
+        match_profiles_weighted(
+            traits.source_languages,
+            resolve_axis_weights(traits.typological_trait_source_language_weights, traits.source_language_weights),
+        ),
         traits.source_language_strictness,
     )
     if request.trait_overrides:

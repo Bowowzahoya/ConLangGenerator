@@ -31,7 +31,12 @@ from conlang_generator.generation.generator import (
 from conlang_generator.generation.lexicon_gen import ALL_MEANINGS
 from conlang_generator.generation.prompt_classifier import classify_prompt
 from conlang_generator.generation.real_words import strictness_warnings
-from conlang_generator.generation.reference_languages import blend_toward_reference, match_profiles_weighted
+from conlang_generator.generation.reference_languages import (
+    blend_toward_reference,
+    match_profiles_weighted,
+    resolve_axis_weights,
+    resolve_named_weight_overrides,
+)
 from conlang_generator.generation.romanization_gen import ORTHOGRAPHY_STYLE_NAMES
 from conlang_generator.generation.seed_examples import (
     CELL_POS,
@@ -125,6 +130,37 @@ def _merge_source_languages(
                 typer.echo(f"error: --source-language weight must be a number, got {entry!r}", err=True)
                 raise typer.Exit(code=1) from None
     return tuple(order), tuple(weight_by_name[name] for name in order)
+
+
+def _parse_axis_weight_overrides(
+    source_languages: tuple[str, ...], base_weights: tuple[float, ...], cli_entries: list[str], flag: str
+) -> tuple[float, ...]:
+    """Resolves repeatable ``flag`` entries (``NAME=VALUE``) into a full
+    per-axis weight tuple aligned to ``source_languages``, via ``reference_
+    languages.resolve_named_weight_overrides`` -- unlike ``--source-
+    language`` itself, ``NAME`` must already be one of ``source_languages``
+    (an axis override reweights, never introduces, a language). ``()`` when
+    ``cli_entries`` is empty, so the field's own "empty means inherit"
+    fallback (``resolve_axis_weights``) applies untouched."""
+    if not cli_entries:
+        return ()
+    overrides: dict[str, float] = {}
+    for entry in cli_entries:
+        name, sep, raw_value = entry.partition("=")
+        name = name.strip()
+        if not sep:
+            typer.echo(f"error: {flag} must be 'NAME=VALUE', got {entry!r}", err=True)
+            raise typer.Exit(code=1)
+        try:
+            overrides[name] = float(raw_value)
+        except ValueError:
+            typer.echo(f"error: {flag} value must be a number, got {entry!r}", err=True)
+            raise typer.Exit(code=1) from None
+    try:
+        return resolve_named_weight_overrides(source_languages, base_weights, overrides)
+    except ValueError as exc:
+        typer.echo(f"error: {flag} {exc}", err=True)
+        raise typer.Exit(code=1) from None
 
 
 def _parse_enum_option(raw: str | None, enum_cls: type, flag: str):
@@ -305,6 +341,69 @@ def generate(
         help="Bias generation toward a known real language's palette (repeatable); merged with any the prompt implies. "
         "Optionally suffix a relative weight, e.g. --source-language 'French:0.7' --source-language 'German:0.3', "
         "for mixing more than one unevenly (weights need not sum to 1 -- normalized automatically). See --strictness.",
+    ),
+    phonology_source_language_weight: list[str] = typer.Option(
+        [], "--phonology-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to whole-language phonology "
+        "only (inventory membership/size, tone, stress, cross-position restrictions, syllable-border rules). "
+        "Repeatable 'NAME=VALUE' (e.g. --phonology-source-language-weight 'Korean=0.9'); a named language not "
+        "listed here keeps its --source-language weight. See --phonology-onset/-nucleus/-coda-source-language-weight "
+        "for finer, position-scoped control within phonology itself.",
+    ),
+    phonology_onset_source_language_weight: list[str] = typer.Option(
+        [], "--phonology-onset-source-language-weight",
+        help="Per-axis override scoped to onset-only phonology (restricted onset consonants, onset cluster "
+        "legality/attestation/probability, onset sampling-frequency multipliers). Repeatable 'NAME=VALUE'. Falls "
+        "back to --phonology-source-language-weight, then --source-language's own weights.",
+    ),
+    phonology_nucleus_source_language_weight: list[str] = typer.Option(
+        [], "--phonology-nucleus-source-language-weight",
+        help="Per-axis override scoped to nucleus (vowel)-only phonology (nucleus sampling-frequency multipliers). "
+        "Repeatable 'NAME=VALUE'. Falls back to --phonology-source-language-weight, then --source-language's own "
+        "weights.",
+    ),
+    phonology_coda_source_language_weight: list[str] = typer.Option(
+        [], "--phonology-coda-source-language-weight",
+        help="Per-axis override scoped to coda-only phonology (coda-profile roll, restricted coda consonants, coda "
+        "cluster legality/attestation/probability, coda sampling-frequency multipliers). Repeatable 'NAME=VALUE'. "
+        "Falls back to --phonology-source-language-weight, then --source-language's own weights. E.g. "
+        "--source-language Korean --source-language Mandarin --phonology-onset-source-language-weight 'Korean=1.0' "
+        "--phonology-coda-source-language-weight 'Mandarin=1.0' leans onsets Korean and codas Mandarin.",
+    ),
+    romanization_source_language_weight: list[str] = typer.Option(
+        [], "--romanization-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to spelling only (see "
+        "--romanization-strictness for the companion pull-strength dial). Repeatable 'NAME=VALUE'.",
+    ),
+    grammar_source_language_weight: list[str] = typer.Option(
+        [], "--grammar-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to grammar typology (word "
+        "order, morphology type, articles, copula, adjective order). Repeatable 'NAME=VALUE'.",
+    ),
+    word_class_source_language_weight: list[str] = typer.Option(
+        [], "--word-class-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to per-part-of-speech word-"
+        "class systems (case/gender/noun class). Repeatable 'NAME=VALUE'.",
+    ),
+    real_word_source_language_weight: list[str] = typer.Option(
+        [], "--real-word-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to real-word borrowing (see "
+        "--word-strictness for the companion pull-strength dial). Repeatable 'NAME=VALUE'.",
+    ),
+    syllable_splice_source_language_weight: list[str] = typer.Option(
+        [], "--syllable-splice-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to syllable splicing (which "
+        "matched language's own real vocabulary donates syllables). Repeatable 'NAME=VALUE'.",
+    ),
+    typological_trait_source_language_weight: list[str] = typer.Option(
+        [], "--typological-trait-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to the worldbuilding-trait "
+        "nudge toward matched languages' own typical readings. Repeatable 'NAME=VALUE'.",
+    ),
+    foreign_name_source_language_weight: list[str] = typer.Option(
+        [], "--foreign-name-source-language-weight",
+        help="Per-axis override of --source-language's own relative weights, scoped to the foreign-name "
+        "keep-vs-adapt policy vote. Repeatable 'NAME=VALUE'.",
     ),
     strictness: float = typer.Option(
         None, "--strictness",
@@ -752,6 +851,54 @@ def generate(
             traits.source_languages, traits.source_language_weights, source_language
         )
         traits = traits.model_copy(update={"source_languages": merged_names, "source_language_weights": merged_weights})
+    for cli_entries, field, flag in (
+        (phonology_source_language_weight, "phonology_source_language_weights", "--phonology-source-language-weight"),
+        (
+            phonology_onset_source_language_weight,
+            "phonology_onset_source_language_weights",
+            "--phonology-onset-source-language-weight",
+        ),
+        (
+            phonology_nucleus_source_language_weight,
+            "phonology_nucleus_source_language_weights",
+            "--phonology-nucleus-source-language-weight",
+        ),
+        (
+            phonology_coda_source_language_weight,
+            "phonology_coda_source_language_weights",
+            "--phonology-coda-source-language-weight",
+        ),
+        (
+            romanization_source_language_weight,
+            "romanization_source_language_weights",
+            "--romanization-source-language-weight",
+        ),
+        (grammar_source_language_weight, "grammar_source_language_weights", "--grammar-source-language-weight"),
+        (
+            word_class_source_language_weight,
+            "word_class_source_language_weights",
+            "--word-class-source-language-weight",
+        ),
+        (real_word_source_language_weight, "real_word_source_language_weights", "--real-word-source-language-weight"),
+        (
+            syllable_splice_source_language_weight,
+            "syllable_splice_source_language_weights",
+            "--syllable-splice-source-language-weight",
+        ),
+        (
+            typological_trait_source_language_weight,
+            "typological_trait_source_language_weights",
+            "--typological-trait-source-language-weight",
+        ),
+        (
+            foreign_name_source_language_weight,
+            "foreign_name_source_language_weights",
+            "--foreign-name-source-language-weight",
+        ),
+    ):
+        if cli_entries:
+            resolved = _parse_axis_weight_overrides(traits.source_languages, traits.source_language_weights, cli_entries, flag)
+            traits = traits.model_copy(update={field: resolved})
     if strictness is not None:
         traits = traits.model_copy(update={"source_language_strictness": strictness})
     if romanization_strictness is not None:
@@ -799,7 +946,11 @@ def generate(
     # trait-resolution block. Before --trait so an explicit override
     # always wins outright.
     traits = blend_toward_reference(
-        traits, match_profiles_weighted(traits.source_languages, traits.source_language_weights),
+        traits,
+        match_profiles_weighted(
+            traits.source_languages,
+            resolve_axis_weights(traits.typological_trait_source_language_weights, traits.source_language_weights),
+        ),
         traits.source_language_strictness,
     )
     if trait_overrides:

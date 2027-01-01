@@ -14,6 +14,7 @@ from conlang_generator.core.romanization import OrthographyForce, apply_grammati
 from conlang_generator.core.script import ScriptTraits
 from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.core.traits import PHONOLOGY_ONLY_TRAIT_FIELDS, coining_context
+from conlang_generator.generation.reference_languages import resolve_axis_weights
 from conlang_generator.generation import (
     grammar_gen,
     inflection_gen,
@@ -93,7 +94,7 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
         spec.forced_orthography,
         spec.allow_all_caps,
         spec.traits.romanization_mapping_strictness,
-        spec.traits.source_language_weights,
+        resolve_axis_weights(spec.traits.romanization_source_language_weights, spec.traits.source_language_weights),
         extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
     )
     # Own independent stream (same pattern as every other follow-up pass in
@@ -589,7 +590,9 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
             word_class_deviation_rate=grammar.word_class_deviation_rate,
             word_length_preference=spec.traits.word_length_preference,
             vowel_reduction_affinity=spec.traits.vowel_reduction_affinity,
-            source_language_weights=spec.traits.source_language_weights,
+            source_language_weights=resolve_axis_weights(
+                spec.traits.syllable_splice_source_language_weights, spec.traits.source_language_weights
+            ),
             syllable_splice_rate=spec.traits.syllable_splice_rate,
             syllable_splice_deviation_rate=spec.traits.syllable_splice_deviation_rate,
             syllable_border_strictness=spec.traits.syllable_border_strictness,
@@ -1228,7 +1231,7 @@ def regenerate_orthography(
         new_forced,
         language.spec.allow_all_caps,
         traits.romanization_mapping_strictness,
-        traits.source_language_weights,
+        resolve_axis_weights(traits.romanization_source_language_weights, traits.source_language_weights),
         extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
     )
 
@@ -1288,7 +1291,7 @@ def regenerate_romanization(name: str, language: Language, new_strictness: float
         language.spec.forced_orthography,
         language.spec.allow_all_caps,
         new_strictness,
-        traits.source_language_weights,
+        resolve_axis_weights(traits.romanization_source_language_weights, traits.source_language_weights),
         extra_weighted_profiles=(seed_orthography,) if seed_orthography is not None else (),
     )
 

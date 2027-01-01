@@ -19,6 +19,7 @@ from conlang_generator.core.lexicon import LexicalEntry, PartOfSpeech
 from conlang_generator.core.traits import coining_context
 from conlang_generator.generation import real_words, root_pattern
 from conlang_generator.generation.lexicon_gen import propose_word
+from conlang_generator.generation.reference_languages import resolve_axis_weights
 from conlang_generator.llm.base import LLMClient
 
 
@@ -74,7 +75,10 @@ def coin_word(
                 model=language.spec.word_selection_model,
                 word_length_preference=language.spec.traits.word_length_preference,
                 vowel_reduction_affinity=language.spec.traits.vowel_reduction_affinity,
-                source_language_weights=language.spec.traits.source_language_weights,
+                source_language_weights=resolve_axis_weights(
+                    language.spec.traits.syllable_splice_source_language_weights,
+                    language.spec.traits.source_language_weights,
+                ),
                 syllable_splice_rate=language.spec.traits.syllable_splice_rate,
                 syllable_splice_deviation_rate=language.spec.traits.syllable_splice_deviation_rate,
                 syllable_border_strictness=language.spec.traits.syllable_border_strictness,

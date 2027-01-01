@@ -348,3 +348,32 @@ def test_on_the_fly_real_word_coinage_never_also_pays_for_word_selection_llm(mon
     # Exactly one call for sentence planning, one for the real-word gap-
     # fill on "king" -- never a third for word_selection="llm".
     assert client.calls == 2
+
+
+def test_real_word_source_language_weights_picks_the_weighted_language_deterministically():
+    # "milk" is curated by both Korean and Mongolian -- plan_real_words
+    # picks among profiles that curate a gloss via `rng.choices` weighted
+    # by each one's own resolved weight, so (unlike word_class_gen's own
+    # independent-roll-with-a-nonzero-baseline shape) a weight of exactly
+    # 0.0 here really does exclude that language with certainty.
+    for weights, expected in [((1.0, 0.0), "Korean"), ((0.0, 1.0), "Mongolian")]:
+        for seed in range(15):
+            traits = TraitProfile(
+                source_languages=("Korean", "Mongolian"), source_word_strictness=1.0,
+                real_word_source_language_weights=weights,
+            )
+            spec = GenerationSpec(prompt="p", seed=seed, traits=traits)
+            choices = real_words.plan_real_words(spec, [("milk", PartOfSpeech.NOUN)], FakeLLMClient())
+            assert choices and choices[0].language == expected
+
+
+def test_real_word_source_language_weights_defaults_to_a_complete_no_op():
+    for seed in range(10):
+        traits = TraitProfile(source_languages=("Korean", "Mongolian"), source_word_strictness=1.0)
+        spec = GenerationSpec(prompt="p", seed=seed, traits=traits)
+        explicit_spec = spec.model_copy(
+            update={"traits": spec.traits.model_copy(update={"real_word_source_language_weights": ()})}
+        )
+        plain = real_words.plan_real_words(spec, [("milk", PartOfSpeech.NOUN)], FakeLLMClient())
+        explicit = real_words.plan_real_words(explicit_spec, [("milk", PartOfSpeech.NOUN)], FakeLLMClient())
+        assert plain == explicit

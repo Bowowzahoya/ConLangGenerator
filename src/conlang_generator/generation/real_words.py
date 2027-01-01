@@ -45,7 +45,7 @@ from conlang_generator.core.spec import GenerationSpec, SeedExample
 from conlang_generator.core.traits import TraitProfile
 from conlang_generator.generation import ipa_tokenizer, phoneme_fit, phonology_gen, real_words_llm, root_pattern, stress_gen
 from conlang_generator.generation.lexicon_gen import CONDITIONAL_MEANINGS
-from conlang_generator.generation.reference_languages import match_profiles_weighted
+from conlang_generator.generation.reference_languages import match_profiles_weighted, resolve_axis_weights
 from conlang_generator.generation.reference_languages import real_stress
 from conlang_generator.generation.reference_languages.real_lexicon import real_words
 from conlang_generator.llm.base import LLMClient
@@ -94,7 +94,10 @@ def plan_real_words(
     docstring). Empty whenever word strictness is 0 or no named source
     language matches a reference profile."""
     strictness = spec.traits.source_word_strictness
-    matched = match_profiles_weighted(spec.traits.source_languages, spec.traits.source_language_weights)
+    matched = match_profiles_weighted(
+        spec.traits.source_languages,
+        resolve_axis_weights(spec.traits.real_word_source_language_weights, spec.traits.source_language_weights),
+    )
     if strictness <= 0.0 or not matched:
         return []
     rng = random.Random(f"{spec.seed}:real-words")
@@ -239,7 +242,12 @@ def coin_real_word(
     strictness = language.spec.traits.source_word_strictness
     if strictness <= 0.0:
         return None
-    matched = match_profiles_weighted(language.spec.traits.source_languages, language.spec.traits.source_language_weights)
+    matched = match_profiles_weighted(
+        language.spec.traits.source_languages,
+        resolve_axis_weights(
+            language.spec.traits.real_word_source_language_weights, language.spec.traits.source_language_weights
+        ),
+    )
     if not matched:
         return None
     if language.grammar.uses_root_and_pattern and pos in root_pattern.TEMPLATIC_POS:

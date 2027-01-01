@@ -9,7 +9,13 @@ from conlang_generator.core.spec import GenerationSpec
 from conlang_generator.core.traits import TraitProfile
 from conlang_generator.generation.grammar_gen import generate_grammar
 from conlang_generator.generation.phonology_gen import ALL_CONSONANTS, ALL_VOWELS, generate_phonology
-from conlang_generator.generation.reference_languages import REFERENCE_LANGUAGES, match_profiles, match_profiles_weighted
+from conlang_generator.generation.reference_languages import (
+    REFERENCE_LANGUAGES,
+    match_profiles,
+    match_profiles_weighted,
+    resolve_axis_weights,
+    resolve_named_weight_overrides,
+)
 from conlang_generator.generation.romanization_gen import generate_romanization
 
 _SEEDS = range(150)
@@ -1008,6 +1014,41 @@ def test_source_language_weights_scale_down_arabics_root_and_pattern_boost():
     arabic_light = _rate((0.1, 0.9))
     arabic_heavy = _rate((0.9, 0.1))
     assert arabic_light < arabic_heavy
+
+
+def test_grammar_source_language_weights_overrides_source_language_weights_for_this_axis_alone():
+    def _rate(grammar_weights: tuple[float, float]) -> float:
+        hits = 0
+        for seed in _SEEDS:
+            spec = GenerationSpec(
+                prompt="p", seed=seed,
+                traits=TraitProfile(
+                    source_languages=("Arabic", "English"), source_language_strictness=1.0,
+                    grammar_source_language_weights=grammar_weights,
+                ),
+            )
+            grammar = generate_grammar(random.Random(seed), spec)
+            hits += grammar.uses_root_and_pattern
+        return hits / len(_SEEDS)
+
+    assert _rate((1.0, 0.0)) == 1.0
+    assert _rate((0.0, 1.0)) == 0.0
+
+
+def test_grammar_source_language_weights_empty_inherits_source_language_weights():
+    for seed in _SEEDS:
+        shared = TraitProfile(
+            source_languages=("Arabic", "English"), source_language_strictness=1.0, source_language_weights=(0.9, 0.1),
+        )
+        inherited = generate_grammar(random.Random(seed), GenerationSpec(prompt="p", seed=seed, traits=shared))
+        restated = generate_grammar(
+            random.Random(seed),
+            GenerationSpec(
+                prompt="p", seed=seed,
+                traits=shared.model_copy(update={"grammar_source_language_weights": (0.9, 0.1)}),
+            ),
+        )
+        assert inherited == restated
 
 
 def test_german_declares_capitalized_nouns():
@@ -2392,3 +2433,24 @@ def test_french_source_language_at_full_strictness_always_produces_no_cases():
         )
         grammar = generate_grammar(random.Random(seed), spec)
         assert grammar.cases == ()
+
+
+def test_resolve_axis_weights_picks_first_non_empty_candidate():
+    assert resolve_axis_weights((), (), (0.2, 0.8)) == (0.2, 0.8)
+    assert resolve_axis_weights((0.9, 0.1), (0.2, 0.8)) == (0.9, 0.1)
+    assert resolve_axis_weights((), (), ()) == ()
+
+
+def test_resolve_named_weight_overrides_layers_on_top_of_base_without_restating_every_name():
+    resolved = resolve_named_weight_overrides(("Korean", "Mongolian", "Latin"), (0.5, 0.3, 0.2), {"Korean": 0.9})
+    assert resolved == (0.9, 0.3, 0.2)
+
+
+def test_resolve_named_weight_overrides_pads_missing_base_weights_to_one():
+    resolved = resolve_named_weight_overrides(("Korean", "Mongolian"), (), {"Korean": 0.1})
+    assert resolved == (0.1, 1.0)
+
+
+def test_resolve_named_weight_overrides_rejects_unknown_language_name():
+    with pytest.raises(ValueError, match="Klingon"):
+        resolve_named_weight_overrides(("Korean", "Mongolian"), (0.5, 0.5), {"Klingon": 1.0})

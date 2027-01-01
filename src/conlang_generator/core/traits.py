@@ -648,6 +648,96 @@ class TraitProfile(BaseModel, frozen=True):
     conlang is ``source_languages=("French", "German")``,
     ``source_language_weights=(0.7, 0.3)``, at whatever strictness the
     text separately supports."""
+    phonology_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to whole-
+    language phonology: overall consonant/vowel inventory membership and
+    size, tone, stress, the cross-position (onset+nucleus/nucleus+coda/
+    coda+next-onset) co-occurrence restrictions, syllable-border rule
+    selection, and vowel-harmony/word-accent clamps. Empty (the default)
+    inherits ``source_language_weights`` exactly -- a no-op. Lets a mostly-
+    Korean-sounding language still spell itself mostly like Mongolian
+    (``romanization_source_language_weights`` below) without the two
+    axes fighting over one shared tuple. See ``phonology_onset_source_
+    language_weights``/``_nucleus_``/``_coda_`` for finer, position-scoped
+    control within phonology itself; those fall back to *this* field
+    before falling back to ``source_language_weights``."""
+    phonology_onset_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override scoped to onset-only phonology mechanisms:
+    restricted-onset consonants, onset cluster legality/attestation/
+    probability, and onset position- and cluster-frequency sampling
+    multipliers. Empty (the default) inherits ``phonology_source_language_
+    weights``, then ``source_language_weights``. E.g. ``source_languages=
+    ("Korean", "Mandarin")`` with this set to ``(1.0, 0.0)`` makes onsets
+    draw only from Korean's own attested onset clusters/consonants, leaving
+    coda free to lean elsewhere via ``phonology_coda_source_language_
+    weights``. See ``generation.phonology_gen.generate_phonology``'s own
+    onset block for exactly which mechanisms this reaches -- cross-position
+    restrictions (onset+nucleus, coda+next-onset) are **not** included,
+    since they inherently span two positions; those stay on ``phonology_
+    source_language_weights``."""
+    phonology_nucleus_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override scoped to nucleus (vowel)-only phonology
+    mechanisms: nucleus position-frequency sampling multipliers, and any
+    other single-position vowel mechanism. Empty (the default) inherits
+    ``phonology_source_language_weights``, then ``source_language_
+    weights``. Vowel inventory membership/size itself stays on ``phonology_
+    source_language_weights`` (a whole-language fact, not nucleus-scoped
+    in the code today), as do the onset+nucleus/nucleus+coda cross-position
+    restrictions."""
+    phonology_coda_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override scoped to coda-only phonology mechanisms: the
+    ``coda_profile`` (none/sonorant/unrestricted) roll, restricted-coda
+    consonants, coda cluster legality/attestation/probability, and coda
+    position- and cluster-frequency sampling multipliers. Empty (the
+    default) inherits ``phonology_source_language_weights``, then
+    ``source_language_weights``. The coda-side mirror of ``phonology_
+    onset_source_language_weights`` -- see that field's own docstring for
+    the shared fallback shape and the e.g. Korean-onset/Mandarin-coda
+    example."""
+    romanization_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``generation.romanization_gen`` (spelling only -- see ``romanization_
+    mapping_strictness`` for the companion *pull-strength* dial this is
+    orthogonal to, same relationship ``source_language_weights`` itself
+    has to ``source_language_strictness``). Empty (the default) inherits
+    ``source_language_weights`` exactly. Lets a word's own sounds lean one
+    named language while its spelling convention leans another."""
+    grammar_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``generation.grammar_gen`` (word order, morphology type, articles,
+    overt copula, adjective order, and the other grammar-typology rolls
+    that read ``source_language_strictness``). Empty (the default)
+    inherits ``source_language_weights`` exactly."""
+    word_class_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``generation.word_class_gen`` (per-part-of-speech case/gender/noun-
+    class systems). Empty (the default) inherits ``source_language_
+    weights`` exactly."""
+    real_word_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``generation.real_words`` (which matched profile's own real word gets
+    borrowed for a given gloss, under ``source_word_strictness``). Empty
+    (the default) inherits ``source_language_weights`` exactly."""
+    syllable_splice_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``generation.syllable_splice`` (which matched profile's own curated
+    real vocabulary donates syllables, under ``syllable_splice_rate``).
+    Empty (the default) inherits ``source_language_weights`` exactly."""
+    typological_trait_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``blend_toward_reference``'s own nudge of the 24 ``GRADED_TRAIT_
+    FIELDS`` worldbuilding traits toward matched profiles' own curated
+    ``typical_*`` readings (under ``source_language_strictness``, reused
+    there as the blend weight). Empty (the default) inherits ``source_
+    language_weights`` exactly."""
+    foreign_name_source_language_weights: tuple[float, ...] = ()
+    """Per-axis override of ``source_language_weights``, scoped to
+    ``translation.names.resolve_foreign_names``'s flat weighted vote over
+    matched profiles' own curated ``foreign_name_handling`` ("keep" vs
+    "adapt"). Empty (the default) inherits ``source_language_weights``
+    exactly. Unlike every other axis here, this one has no dedicated
+    strictness dial at all to be orthogonal to -- it's a flat vote,
+    weight is the only lever."""
     examples_source_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     """Roadmap section 6's phonology slice: a multiplier on the *existing*
     automatic weight ``phonology_gen._seed_structural_profile`` already

@@ -221,6 +221,39 @@ def test_spliced_entries_record_which_real_language_they_came_from_in_notes():
         assert languages and all(name in ("Korean", "Mongolian") for name in languages)
 
 
+def test_syllable_splice_source_language_weights_overrides_the_donor_mix():
+    def _mongolian_rate(weights):
+        traits = TraitProfile(
+            source_languages=("Korean", "Mongolian"), source_language_strictness=0.3,
+            syllable_splice_rate=1.0, syllable_splice_deviation_rate=0.0,
+            syllable_splice_source_language_weights=weights,
+        )
+        language = generate_language("T", GenerationSpec(prompt="p", seed=3, traits=traits), FakeLLMClient())
+        spliced = [e for e in language.lexicon.entries if e.notes.startswith("spliced word:")]
+        return sum(1 for e in spliced if "Mongolian" in e.notes) / len(spliced)
+
+    assert _mongolian_rate((1.0, 0.0)) == 0.0
+    assert _mongolian_rate((0.0, 1.0)) == 1.0
+
+
+def test_syllable_splice_source_language_weights_empty_inherits_source_language_weights():
+    # Leaving the axis field empty (the default) must reproduce the exact
+    # same output as explicitly restating the global weights on the axis
+    # field itself -- confirming `resolve_axis_weights`'s fallback is
+    # really wired into this call site, not just unit-tested in isolation.
+    def _generate(syllable_splice_weights):
+        traits = TraitProfile(
+            source_languages=("Korean", "Mongolian"), source_language_strictness=0.3, source_language_weights=(0.3, 0.7),
+            syllable_splice_rate=1.0, syllable_splice_deviation_rate=0.0,
+            syllable_splice_source_language_weights=syllable_splice_weights,
+        )
+        return generate_language("T", GenerationSpec(prompt="p", seed=3, traits=traits), FakeLLMClient())
+
+    inherited = _generate(())
+    restated = _generate((0.3, 0.7))
+    assert [e.ipa for e in inherited.lexicon.entries] == [e.ipa for e in restated.lexicon.entries]
+
+
 def test_syllable_splice_rate_measured_across_a_real_lexicon_lands_near_the_requested_rate():
     language = _language(0.8, deviation=0.3, source=("Korean", "Mongolian"), seed=7)
     entries = language.lexicon.entries

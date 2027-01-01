@@ -7,6 +7,7 @@ import typer
 from conlang_generator.cli.main import (
     SCRIPT_TRAIT_FIELDS,
     _merge_source_languages,
+    _parse_axis_weight_overrides,
     _parse_seed_example,
     _parse_trait_overrides,
 )
@@ -102,6 +103,36 @@ def test_parse_trait_overrides_rejects_the_dedicated_strictness_flags_own_fields
         _parse_trait_overrides(["source_language_strictness=0.5"])
     with pytest.raises(typer.Exit):
         _parse_trait_overrides(["source_word_strictness=0.5"])
+
+
+def test_parse_axis_weight_overrides_empty_list_is_a_no_op():
+    # Empty means "inherit from the next-broader scope" (resolve_axis_
+    # weights), not "all weights equal" -- the actual () sentinel matters.
+    assert _parse_axis_weight_overrides(("French", "German"), (0.7, 0.3), [], "--phonology-onset-source-language-weight") == ()
+
+
+def test_parse_axis_weight_overrides_layers_a_partial_override_onto_the_base_weights():
+    resolved = _parse_axis_weight_overrides(
+        ("French", "German"), (0.7, 0.3), ["French=0.95"], "--phonology-onset-source-language-weight"
+    )
+    assert resolved == (0.95, 0.3)
+
+
+def test_parse_axis_weight_overrides_rejects_a_name_not_already_in_source_languages():
+    # Unlike --source-language itself, an axis override can reweight an
+    # already-named language but never introduce a new one.
+    with pytest.raises(typer.Exit):
+        _parse_axis_weight_overrides(("French",), (1.0,), ["German=0.5"], "--romanization-source-language-weight")
+
+
+def test_parse_axis_weight_overrides_rejects_an_entry_with_no_equals_sign():
+    with pytest.raises(typer.Exit):
+        _parse_axis_weight_overrides(("French",), (1.0,), ["French"], "--grammar-source-language-weight")
+
+
+def test_parse_axis_weight_overrides_rejects_a_non_numeric_value():
+    with pytest.raises(typer.Exit):
+        _parse_axis_weight_overrides(("French",), (1.0,), ["French=abc"], "--grammar-source-language-weight")
 
 
 # --script-trait reuses _parse_trait_overrides against a second allowlist (SCRIPT_TRAIT_FIELDS,
