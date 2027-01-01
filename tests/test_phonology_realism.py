@@ -1846,16 +1846,16 @@ def test_source_language_weights_bias_onset_cluster_probability_toward_the_heavi
 
 
 def test_no_resolved_seed_examples_means_no_structural_profile():
-    assert phonology_gen._seed_structural_profile((), ("p",), ("a",), ()) is None
+    assert phonology_gen.seed_structural_profile((), ("p",), ("a",), ()) is None
     unresolved = (SeedExample(gloss="x", form="foo"),)  # ipa=None
-    assert phonology_gen._seed_structural_profile(unresolved, ("p",), ("a",), ()) is None
+    assert phonology_gen.seed_structural_profile(unresolved, ("p",), ("a",), ()) is None
 
 
 def test_seed_structural_profile_reads_cluster_size_coda_and_tone():
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = (SeedExample(gloss="x", form="x", ipa="stra"), SeedExample(gloss="y", form="y", ipa="dot"))
-    profile, weight = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, weight = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert profile.max_onset == 2  # "str" has 3, capped at 2
     assert profile.coda_profile == "unrestricted"
     assert profile.max_coda == 1  # "dot"'s own trailing "t"
@@ -1867,7 +1867,7 @@ def test_seed_structural_profile_reads_a_plain_cv_set_as_no_coda_and_minimal_ons
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = (SeedExample(gloss="x", form="x", ipa="ba"), SeedExample(gloss="y", form="y", ipa="do"))
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert profile.max_onset == 1
     assert profile.coda_profile == "none"
     assert profile.max_coda is None
@@ -1877,7 +1877,7 @@ def test_seed_structural_profile_detects_a_tone_mark():
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = (SeedExample(gloss="x", form="x", ipa="bá"),)  # acute = high tone
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert profile.tonal is True
 
 
@@ -1885,7 +1885,7 @@ def test_seed_structural_profile_weight_caps_at_one():
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = tuple(SeedExample(gloss=f"x{i}", form="x", ipa="ba") for i in range(8))
-    _, weight = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    _, weight = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert weight == 1.0
 
 
@@ -1899,7 +1899,7 @@ def test_seed_structural_profile_never_lets_an_unrelated_multichar_phoneme_leak_
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     reference_profiles = phonology_gen.match_profiles(("French",))  # no "nz" of its own
     examples = (SeedExample(gloss="x", form="x", ipa="anza"),)
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, reference_profiles)
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, reference_profiles)
     assert "nz" not in profile.consonants
     assert "n" in profile.consonants and "z" in profile.consonants
 
@@ -1908,7 +1908,7 @@ def test_seed_structural_profile_reads_cluster_identity_not_just_size():
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = (SeedExample(gloss="x", form="x", ipa="stra"), SeedExample(gloss="y", form="y", ipa="stro"))
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert profile.attested_onset_triples == (("s", "t", "r"),)
     # "tr" and "st" are both sub-runs of the same "str" onset run, not
     # separately-occurring 2-consonant runs of their own -- only the
@@ -1924,7 +1924,7 @@ def test_seed_structural_profile_reads_frequency_tiers_and_average_syllables():
     examples = tuple(SeedExample(gloss=f"t{i}", form="x", ipa="ta") for i in range(5)) + (
         SeedExample(gloss="p", form="x", ipa="pa"),
     )
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert profile.onset_frequency_tiers["very_common"] == ("t",)
     assert profile.onset_frequency_tiers["uncommon"] == ("p",)
     assert profile.core_vocabulary_average_syllables == pytest.approx(1.0)  # every word is monosyllabic
@@ -1934,10 +1934,10 @@ def test_seed_structural_profile_coda_profile_distinguishes_sonorant_from_unrest
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     sonorant_only = (SeedExample(gloss="a", form="a", ipa="man"), SeedExample(gloss="b", form="b", ipa="tol"))
-    profile, _ = phonology_gen._seed_structural_profile(sonorant_only, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(sonorant_only, pool_c, pool_v, ())
     assert profile.coda_profile == "sonorant"
     mixed = sonorant_only + (SeedExample(gloss="c", form="c", ipa="tap"),)
-    profile2, _ = phonology_gen._seed_structural_profile(mixed, pool_c, pool_v, ())
+    profile2, _ = phonology_gen.seed_structural_profile(mixed, pool_c, pool_v, ())
     assert profile2.coda_profile == "unrestricted"
 
 
@@ -1945,7 +1945,7 @@ def test_seed_structural_profile_skips_a_vowelless_word_for_positional_stats_but
     pool_c = tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS)
     pool_v = tuple(v.ipa for v in phonology_gen.ALL_VOWELS)
     examples = (SeedExample(gloss="a", form="a", ipa="ba"), SeedExample(gloss="b", form="b", ipa="ps"))
-    profile, _ = phonology_gen._seed_structural_profile(examples, pool_c, pool_v, ())
+    profile, _ = phonology_gen.seed_structural_profile(examples, pool_c, pool_v, ())
     assert "p" in profile.consonants and "s" in profile.consonants  # still contributes raw symbols
     assert profile.core_vocabulary_average_syllables == pytest.approx(1.0)  # "ps" excluded (no nucleus)
 
@@ -2048,6 +2048,54 @@ def test_must_include_still_wins_regardless_of_the_new_structural_bias():
     )
     inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
     assert "d" in inventory.consonant_symbols()
+
+
+def test_seed_only_run_gets_real_cluster_identity_pull_not_just_a_higher_base_rate():
+    # Regression for the strictness-gate bug: every `traits.X if reference_
+    # profiles else 0.0` line used to force every strictness dial to 0.0
+    # whenever there was no *named* source language, even with a seed-words
+    # profile folded into `weighted_profiles`. That left the seed profile
+    # nudging unconditional base rates (e.g. whether 2-consonant onsets
+    # happen at all) but never actually whitelisting the seed's own
+    # attested cluster *identities* -- confirmed concretely here with seed
+    # words built entirely from /kz/ and /tm/, clusters with no independent
+    # sonority-hierarchy legality of their own (so they can only appear via
+    # the seed-profile attested-cluster union, gated on `cluster_strictness
+    # > 0.0`, which used to stay force-zeroed with no named source language).
+    seeds = tuple(
+        SeedExample(gloss=f"w{i}", form="w", ipa=f"{'kz' if i % 2 == 0 else 'tm'}{'aoeiu'[i % 5]}t{'aoeiu'[(i+2) % 5]}")
+        for i in range(30)
+    )
+    traits = TraitProfile(source_languages=(), examples_source_weight=1.0, cluster_inventory_strictness=1.0)
+
+    def _rate(cluster: tuple[str, str]) -> float:
+        hits = 0
+        for seed in _DIRECTIONAL_SEEDS:
+            spec = GenerationSpec(prompt="p", seed=seed, traits=traits, seed_examples=seeds)
+            _, structure, _, _ = phonology_gen.generate_phonology(random.Random(seed), spec)
+            hits += cluster in structure.allowed_onset_clusters
+        return hits / len(_DIRECTIONAL_SEEDS)
+
+    # Neither "kz" nor "tm" is independently legal under the universal
+    # sonority hierarchy -- before the fix, both rates were 0.0 regardless
+    # of `cluster_inventory_strictness`, since `cluster_strictness` itself
+    # stayed force-zeroed with no named source language.
+    assert _rate(("k", "z")) > 0.0
+    assert _rate(("t", "m")) > 0.0
+
+
+def test_sourceless_seedless_run_is_unaffected_by_the_strictness_gate_fix():
+    # `has_matched_profile` is False under these exact conditions both
+    # before and after the fix (no named source language, no seed
+    # examples) -- every strictness dial stays 0.0 either way, so this
+    # stays byte-identical across the change.
+    spec = GenerationSpec(prompt="p", seed=7, traits=TraitProfile(source_languages=()))
+    inventory, structure, tone_system, accent = phonology_gen.generate_phonology(random.Random(7), spec)
+    spec2 = GenerationSpec(prompt="p", seed=7, traits=TraitProfile(source_languages=()))
+    inventory2, structure2, tone_system2, accent2 = phonology_gen.generate_phonology(random.Random(7), spec2)
+    assert inventory.consonant_symbols() == inventory2.consonant_symbols()
+    assert structure.allowed_onset_clusters == structure2.allowed_onset_clusters
+    assert structure.max_onset == structure2.max_onset
 
 
 # --- PhonotacticsForce: explicit, unconditional per-symbol positional

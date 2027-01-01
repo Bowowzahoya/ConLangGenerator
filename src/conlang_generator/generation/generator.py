@@ -598,6 +598,8 @@ def generate_language(name: str, spec: GenerationSpec, llm_client: LLMClient) ->
             syllable_border_strictness=spec.traits.syllable_border_strictness,
             identical_consonant_avoidance=spec.traits.identical_consonant_avoidance,
             homorganic_boundary_avoidance=spec.traits.homorganic_boundary_avoidance,
+            seed_examples=spec.seed_examples,
+            examples_source_weight=spec.traits.examples_source_weight,
         )
 
     def normalized_form(romanization_str: str) -> str:

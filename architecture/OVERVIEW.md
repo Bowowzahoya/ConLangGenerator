@@ -6150,7 +6150,7 @@ reading code or one-off ad hoc scripts.
   changes to any of the ~300 lines of consuming code past the point where `weighted_profiles` is
   assembled.
 
-  **`_seed_structural_profile(seed_examples, consonant_pool, vowel_pool, reference_profiles) ->
+  **`seed_structural_profile(seed_examples, consonant_pool, vowel_pool, reference_profiles) ->
   tuple[ReferenceLanguageProfile, float] | None`** (new, `phonology_gen.py`, placed right before
   `generate_phonology` itself): for each seed example with resolved IPA, tokenizes against the *same*
   restricted `_seed_tokenizer_pool` `generate_phonology` already uses for its own seed-IPA scanning (not
@@ -6210,13 +6210,73 @@ reading code or one-off ad hoc scripts.
 
   Tests (`tests/test_phonology_realism.py`, the established canonical home for reference-bias claims --
   same `_DIRECTIONAL_SEEDS`/directional-fraction-comparison pattern `test_arabic_source_language_
-  increases_pharyngealized_consonant_presence` already uses): `_seed_structural_profile` unit tests (no
+  increases_pharyngealized_consonant_presence` already uses): `seed_structural_profile` unit tests (no
   resolved examples -> `None`; cluster/coda/tone read correctly, capped at 2; weight scales with resolved
   count, caps at 1.0 at 5+; the "nz" leak explicitly guarded against); directional tests confirming
   cluster/coda/tone-marked seed words measurably increase the corresponding generated property vs. plain
   seed words; a combined-with-named-source-language smoke test; a carve-out test mirroring `test_full_
   strictness_still_force_includes_a_seed_example_symbol_outside_the_source_language` confirming `must_
   include_*`'s own guarantee is unaffected.
+
+- **Seed words treated as a (gappy) source language: phonology strictness-gate fix, and syllable-splice
+  donation.** A user auditing "does my 100%-seed-word language get treated like a named source language"
+  found the "Explicitly deferred" note above -- `attested_onset_clusters`/`attested_coda_clusters`
+  "gated behind `reference_profiles` specifically, i.e. named real profiles only" -- was in fact a bug,
+  not a deliberate limitation: *every* strictness dial in `generate_phonology` (`strictness`, `phoneme_
+  inventory_strictness`, `phoneme_frequency_strictness`, both `phoneme_character_*_strictness` dials,
+  `cluster_frequency_strictness`), plus the three explicit cluster-identity union gates (onset, coda,
+  triples/quads), computed `traits.X if reference_profiles else 0.0` -- `reference_profiles` being
+  `match_profiles(traits.source_languages)`, named languages only, never the seed pseudo-profile folded
+  into `weighted_profiles`/`onset_weighted_profiles`/`nucleus_weighted_profiles`/`coda_weighted_profiles`
+  a few lines above. So a sourceless, seed-only run nudged a couple of unconditional base rates (the
+  pass-48 finding above) but never got the *confident* pull a named-language run gets, and could never
+  whitelist its own attested cluster identities at all. Confirmed concretely: 30 seed words built entirely
+  from `/kz/`/`/tm/` (clusters with no independent sonority-hierarchy legality) produced a final
+  `allowed_onset_clusters` containing neither, at any `cluster_inventory_strictness` setting.
+  `romanization_gen.generate_romanization` already had the right pattern (`effective_strictness =
+  strictness if weighted_profiles else 0.0` -- checks the *combined* tuple, not a named-only count);
+  phonology's six dials and three gates were changed to match, keyed off one new `has_matched_profile =
+  bool(weighted_profiles)` (all four weighted-profile tuples become non-empty together, since the seed
+  entry is appended to all four identically, so this single check covers every dial) and the
+  position-scoped tuple already in scope at each of the three gate sites (`onset_weighted_profiles`/
+  `coda_weighted_profiles`/`weighted_profiles` in place of `reference_profiles`). A sourceless,
+  *seedless* run is unaffected (`has_matched_profile` is `False` under the same conditions either way).
+
+  The same audit found a second, independent gap: `syllable_splice.py` (pass 52, below) only ever drew
+  donor syllables from the named, curated `real_lexicon` registry -- the user's own seed words, sitting
+  right there as real attested syllables, were never offered as a donor pool. Fixed with a new, explicitly
+  *uncached* `seed_donor_syllables(seed_examples, inventory, structure) -> tuple[DonorSyllable, ...]`
+  (syllable_splice.py) -- deliberately not routed through the existing `_donor_syllables`'s `lru_cache`
+  (keyed by profile name alone): the pseudo-profile is always named `"seed words"` but its content varies
+  per generation run, so caching by that name would leak one run's syllables into another's, a real
+  hazard in the long-running web server. Also deliberately not `real_stress.tokens`/`syllable_starts`
+  (need a *named* profile's own curated phoneme inventory/diphthong rules) -- tokenizes against *this
+  run's own* `inventory` instead and finds the maximal-onset split against *this run's own*
+  `structure.is_valid_syllable`, abstaining (skipping that syllable) whenever a word doesn't resolve to a
+  clean single-vowel-nucleus split, the same discipline `seed_structural_profile` already uses. Threaded
+  through `has_donors`/`_choose_donor`/`build_spliced_word` as a new `extra_donor_syllables` parameter
+  (a flat tuple, not keyed by name -- there's only ever one seed source); a new `_donors_for(profile,
+  extra_donor_syllables)` helper routes the profile literally named `"seed words"` to this tuple instead
+  of the (always-empty, since unregistered) named lookup. `lexicon_gen.build_pending_word`/`propose_word`
+  gained `seed_examples`/`examples_source_weight` parameters (mirroring the trait's own default), folding
+  a freshly-built seed profile into the splice gate's own `weighted_profiles` and computing `extra_donor_
+  syllables` only when `syllable_splice_rate > 0.0` (avoiding unconditional extra IPA-scanning work per
+  word). `generate_phonology`'s own `_seed_structural_profile` was promoted to public (`seed_structural_
+  profile`, dropping the leading underscore) so `lexicon_gen.py` reuses it rather than duplicating the
+  same IPA-scanning logic -- it's the one place in the codebase already doing that inference correctly.
+  A spliced seed-donated word's `notes` reads `"spliced word: seed words"`, the same attribution shape a
+  named-language splice already gets, so it stays distinguishable in a generated lexicon rather than only
+  inferable. Call sites (`generator.py`'s core-vocabulary loop, `translation/expansion.py`'s `coin_word`)
+  both pass `spec.seed_examples`/`spec.traits.examples_source_weight` straight through, mirroring how
+  each already passes `source_language_weights`.
+
+  Tests: two new regression tests in `tests/test_phonology_realism.py` (the `/kz/`/`/tm/` repro, as a
+  directional rate across `_DIRECTIONAL_SEEDS` rather than a single-seed certainty, since cluster
+  selection stays genuinely probabilistic even at full strictness; a byte-identical check for the
+  sourceless-and-seedless case); six new tests in `tests/test_syllable_splice.py` (`seed_donor_syllables`
+  unit tests mirroring `_donor_syllables`'s own shape; `has_donors` with the new parameter; an end-to-end
+  `generate_language` run confirming seed-only splicing actually happens and is attributed correctly; an
+  `examples_source_weight=0.0` suppression test).
 
 - **Seed words: orthography/spelling-convention bias (grammar pass 49).** The last of the two items
   deferred from pass 48: nothing read a seed word's own *spelling* against its pronunciation to bias the
@@ -6249,7 +6309,7 @@ reading code or one-off ad hoc scripts.
   forcing and the pass-48 structural profile, which don't need spelling).
 
   **`_seed_orthography_profile(seed_examples, inventory) -> tuple[ReferenceLanguageProfile, float] | None`**
-  (new, `romanization_gen.py` -- the consuming module, mirroring where `_seed_structural_profile` was
+  (new, `romanization_gen.py` -- the consuming module, mirroring where `seed_structural_profile` was
   placed in `phonology_gen.py` for the same reason; this one runs strictly *after* the inventory exists,
   so it tokenizes seed IPA against `inventory.all_symbols()` directly rather than needing `phonology_gen`'s
   own pre-inventory `_seed_tokenizer_pool` restriction trick). For each seed example with resolved IPA,
@@ -6258,11 +6318,11 @@ reading code or one-off ad hoc scripts.
   same position casts one vote; when words disagree on a symbol's spelling, majority vote wins (ties go to
   whichever letter was seen first -- arbitrary but deterministic, since dict iteration order is insertion
   order). One `RomanizationRule(ipa=symbol, latin=winning_letter)` per voted-on symbol, folded into a
-  pseudo profile with the same `min(1.0, n / 5)` weight formula `_seed_structural_profile` already
+  pseudo profile with the same `min(1.0, n / 5)` weight formula `seed_structural_profile` already
   established (`n` = words that actually *voted*, not just words with resolved IPA -- an abstained word
   contributes zero evidence and shouldn't inflate confidence). The required-but-irrelevant-here fields
   (`consonants`/`vowels`/`coda_profile`/`max_onset`/`tonal` -- `_reference_orthography` only ever reads
-  `.orthography`) get trivial placeholder values, the mirror image of how `_seed_structural_profile`
+  `.orthography`) get trivial placeholder values, the mirror image of how `seed_structural_profile`
   already left its own *irrelevant* fields (`orthography` and friends) at their defaults.
 
   **Plumbing**: `_reference_orthography` and `generate_romanization` both gained an additive, default-
@@ -10654,9 +10714,9 @@ reading code or one-off ad hoc scripts.
   than the no-longer-believed "inventory unchanged -> everything unchanged" property.
 
 - **Roadmap section 6's phonology slice: enriching the existing seed-word structural bias
-  (`_seed_structural_profile`) rather than building a new mechanism.** The roadmap's own text proposed a
+  (`seed_structural_profile`) rather than building a new mechanism.** The roadmap's own text proposed a
   from-scratch pseudo-profile builder threaded through `match_profiles_weighted`; investigating turned up
-  that `phonology_gen._seed_structural_profile` already does exactly that (pass 48/49's own work, documented
+  that `phonology_gen.seed_structural_profile` already does exactly that (pass 48/49's own work, documented
   above), already folded unconditionally into `generate_phonology`'s `weighted_profiles`, with `docs/
   LIMITATIONS.md`'s "Seed words" section already listing the gap almost verbatim as a to-do ("not cluster
   *identity*... and not word-frequency tiers"). Extending it in place -- no new module, no `match_profiles_
@@ -10685,7 +10745,7 @@ reading code or one-off ad hoc scripts.
   New `TraitProfile.examples_source_weight` (default `1.0`, range `[0, 1]`): a multiplier on the function's own
   pre-existing automatic weight (`min(1.0, resolved_count / 5)`), not a replacement for it -- `1.0` reproduces
   every generation's behavior from before this field existed, exactly (verified: the pre-existing 8 tests for
-  `_seed_structural_profile`/`generate_phonology`'s own seed-word tests all still pass byte-for-byte); `0.0`
+  `seed_structural_profile`/`generate_phonology`'s own seed-word tests all still pass byte-for-byte); `0.0`
   drops the seed words' own phonological influence entirely. New `--examples-source-weight` CLI flag. Answers
   the roadmap's own "explicit... weighting" wording, which the pre-existing automatic-only weight didn't have
   any user-facing control over at all.

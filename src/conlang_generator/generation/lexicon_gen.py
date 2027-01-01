@@ -27,7 +27,8 @@ from conlang_generator.core.phonology import (
     Manner, PhonemeInventory, SyllableStructure, ToneLevel, ToneSystem, WordAccentSystem,
 )
 from conlang_generator.core.romanization import RomanizationScheme, apply_grammatical_spelling
-from conlang_generator.generation import stress_gen, syllable_splice, word_accent_gen, word_builder, word_class_gen
+from conlang_generator.core.spec import SeedExample
+from conlang_generator.generation import phonology_gen, stress_gen, syllable_splice, word_accent_gen, word_builder, word_class_gen
 from conlang_generator.generation.extended_meanings import EXTENDED_MEANINGS
 from conlang_generator.generation.reference_languages import ReferenceLanguageProfile, match_profiles, match_profiles_weighted
 from conlang_generator.generation.trait_bias import biased_probability
@@ -557,6 +558,8 @@ def build_pending_word(
     syllable_border_strictness: float | None = None,
     identical_consonant_avoidance: float = 0.0,
     homorganic_boundary_avoidance: float = 0.0,
+    seed_examples: tuple[SeedExample, ...] = (),
+    examples_source_weight: float = 1.0,
 ) -> PendingWord | LexicalEntry:
     """Build candidate forms deterministically -- everything ``propose_word``
     does short of the final pick. Returns a finished ``LexicalEntry``
@@ -616,7 +619,13 @@ def build_pending_word(
     records which real language(s) it was actually spliced from (``"spliced
     word: Korean, Mongolian"``), the same way ``real_words.py`` tags a
     whole-word borrowing -- lets a generated lexicon's own spliced words be
-    found/counted directly rather than only inferred.
+    found/counted directly rather than only inferred. When a matched named
+    source language has no curated real vocabulary to splice from at all
+    (or there is none named), ``seed_examples`` -- the user's own words --
+    can still donate syllables, the same "seed words" pseudo-profile fold-in
+    ``phonology_gen.generate_phonology`` already does, scaled by
+    ``examples_source_weight`` the same way (default ``1.0`` reproduces
+    today's unconditional fold-in; ``0.0`` drops it entirely).
     """
     gloss_key = gloss.lower()
     reference_profiles = match_profiles(source_languages)
@@ -686,9 +695,26 @@ def build_pending_word(
 
     use_splice = False
     weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...] = ()
+    extra_donor_syllables: tuple[syllable_splice.DonorSyllable, ...] = ()
     if syllable_splice_rate > 0.0:
         weighted_profiles = match_profiles_weighted(source_languages, source_language_weights)
-        use_splice = syllable_splice.has_donors(weighted_profiles) and rng.random() < syllable_splice_rate
+        # The user's own seed words donate syllables too, the same "seed
+        # words" pseudo-profile `phonology_gen.generate_phonology` already
+        # folds into its own weighted profiles -- lets a sourceless, seed-
+        # only language still splice from *something* real (its own words)
+        # instead of always falling back to ordinary generation.
+        seed_structural = phonology_gen.seed_structural_profile(
+            seed_examples, tuple(c.ipa for c in phonology_gen.ALL_CONSONANTS),
+            tuple(v.ipa for v in phonology_gen.ALL_VOWELS), reference_profiles,
+        )
+        if seed_structural is not None and examples_source_weight > 0.0:
+            seed_profile, seed_weight = seed_structural
+            weighted_profiles = weighted_profiles + ((seed_profile, seed_weight * examples_source_weight),)
+            extra_donor_syllables = syllable_splice.seed_donor_syllables(seed_examples, inventory, structure)
+        use_splice = (
+            syllable_splice.has_donors(weighted_profiles, extra_donor_syllables)
+            and rng.random() < syllable_splice_rate
+        )
 
     seen: set[str] = set()
     candidates: list[str] = []
@@ -697,6 +723,7 @@ def build_pending_word(
         spliced = (
             syllable_splice.build_spliced_word(
                 rng, inventory, structure, num_syllables, weighted_profiles, syllable_splice_deviation_rate,
+                extra_donor_syllables,
             )
             if use_splice
             else None
@@ -771,6 +798,8 @@ def propose_word(
     syllable_border_strictness: float | None = None,
     identical_consonant_avoidance: float = 0.0,
     homorganic_boundary_avoidance: float = 0.0,
+    seed_examples: tuple[SeedExample, ...] = (),
+    examples_source_weight: float = 1.0,
 ) -> LexicalEntry:
     """Build candidate forms deterministically (``build_pending_word``),
     then pick one -- via a uniform seeded-rng pick by default
@@ -789,6 +818,7 @@ def propose_word(
         syllable_border_strictness=syllable_border_strictness,
         identical_consonant_avoidance=identical_consonant_avoidance,
         homorganic_boundary_avoidance=homorganic_boundary_avoidance,
+        seed_examples=seed_examples, examples_source_weight=examples_source_weight,
     )
     if isinstance(pending, LexicalEntry):
         return pending

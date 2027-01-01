@@ -1717,7 +1717,7 @@ def _seed_orthography_profile(
     (``_strict_weight``'s own unconditional 70% soft pull) nudges the rest
     of the spelling scheme toward the same convention -- no new mechanism,
     the same shape the seed-word structural-bias pass already used for
-    syllable shape (``phonology_gen._seed_structural_profile``)."""
+    syllable shape (``phonology_gen.seed_structural_profile``)."""
     symbols = inventory.all_symbols()
     votes: dict[str, dict[str, int]] = {}
     resolved_count = 0

@@ -2006,7 +2006,7 @@ def _bucket_frequency_tiers(counts: Counter) -> dict[str, tuple[str, ...]]:
     that position's max count: ``>=0.6`` very_common, ``>=0.3`` common,
     ``>=0.1`` uncommon, else rare. A stated heuristic threshold, not a
     corpus-calibrated one -- the same "simple scan, not real phonological
-    analysis" standard ``_seed_structural_profile``'s own docstring
+    analysis" standard ``seed_structural_profile``'s own docstring
     already sets for this whole mechanism. Empty input returns empty
     (abstains), same convention as every other optional profile field."""
     if not counts:
@@ -2020,7 +2020,7 @@ def _bucket_frequency_tiers(counts: Counter) -> dict[str, tuple[str, ...]]:
     return {tier: tuple(sorted(symbols)) for tier, symbols in tiers.items() if symbols}
 
 
-def _seed_structural_profile(
+def seed_structural_profile(
     seed_examples: tuple[SeedExample, ...],
     consonant_pool: tuple[str, ...],
     vowel_pool: tuple[str, ...],
@@ -2244,7 +2244,7 @@ def generate_phonology(
     # shape the seed words have, not just the same sounds (which `must_
     # include_consonants`/`must_include_vowels` below already force
     # regardless).
-    seed_structural = _seed_structural_profile(
+    seed_structural = seed_structural_profile(
         spec.seed_examples, consonant_symbol_pool, vowel_symbol_pool, reference_profiles
     )
     # `examples_source_weight` is a multiplier on the profile's own
@@ -2270,14 +2270,25 @@ def generate_phonology(
     for profile, weight in weighted_profiles:
         for symbol in profile.symbols():
             reference_weights[symbol] = min(1.0, reference_weights.get(symbol, 0.0) + weight)
-    strictness = traits.source_language_strictness if reference_profiles else 0.0
-    phoneme_inventory_strictness = traits.phoneme_inventory_strictness if reference_profiles else 0.0
-    phoneme_frequency_strictness = traits.phoneme_frequency_strictness if reference_profiles else 0.0
+    # Whether *any* profile -- named or the seed-word pseudo-profile folded
+    # in above -- is backing this run at all. Every strictness dial below
+    # gates on this, not on `reference_profiles` (named languages only): a
+    # sourceless run seeded only with the user's own words gets the exact
+    # same confident pull toward its own seed-derived palette a named-
+    # language run gets toward its curated one. All four weighted-profile
+    # tuples become non-empty together and empty together (the seed entry,
+    # when present, is appended to all of them identically above), so this
+    # single check is sufficient for every dial, even the position-scoped
+    # ones reused across the onset/nucleus/coda call sites below.
+    has_matched_profile = bool(weighted_profiles)
+    strictness = traits.source_language_strictness if has_matched_profile else 0.0
+    phoneme_inventory_strictness = traits.phoneme_inventory_strictness if has_matched_profile else 0.0
+    phoneme_frequency_strictness = traits.phoneme_frequency_strictness if has_matched_profile else 0.0
     phoneme_character_inventory_strictness = (
-        traits.phoneme_character_inventory_strictness if reference_profiles else 0.0
+        traits.phoneme_character_inventory_strictness if has_matched_profile else 0.0
     )
     phoneme_character_frequency_strictness = (
-        traits.phoneme_character_frequency_strictness if reference_profiles else 0.0
+        traits.phoneme_character_frequency_strictness if has_matched_profile else 0.0
     )
     # Roadmap section 2's "Size"/"Identity" levels: every cluster/triple/quad
     # set-membership decision below used to ride on the single generic
@@ -2288,7 +2299,7 @@ def generate_phonology(
     cluster_strictness = (
         traits.cluster_inventory_strictness if traits.cluster_inventory_strictness is not None else strictness
     )
-    cluster_frequency_strictness = traits.cluster_frequency_strictness if reference_profiles else 0.0
+    cluster_frequency_strictness = traits.cluster_frequency_strictness if has_matched_profile else 0.0
 
     seed_ipa_text = "".join(example.ipa or "" for example in spec.seed_examples)
     seed_tokenizer_pool = _seed_tokenizer_pool(consonant_symbol_pool, vowel_symbol_pool, reference_profiles)
@@ -2354,7 +2365,7 @@ def generate_phonology(
     onset_pairs = sonority.legal_onset_pairs(consonants)
     if excluded_onset_consonants:
         onset_pairs = tuple(p for p in onset_pairs if p[0] not in excluded_onset_consonants and p[1] not in excluded_onset_consonants)
-    if reference_profiles and cluster_strictness > 0.0:
+    if onset_weighted_profiles and cluster_strictness > 0.0:
         # Attested-cluster whitelisting: a plain union across every
         # *onset*-weighted profile with nonzero weight -- a language whose
         # onset weight excludes a matched profile entirely (e.g. 0.0) never
@@ -2476,7 +2487,7 @@ def generate_phonology(
                 dict.fromkeys(excluded_coda_onset_boundary_pairs + tuple((d, v) for d in devoiced for v in voiceless_obstruents))
             )
         coda_pairs = sonority.exclude_final(sonority.legal_coda_pairs(consonants), excluded_coda_consonants)
-        if reference_profiles and cluster_strictness > 0.0:
+        if coda_weighted_profiles and cluster_strictness > 0.0:
             # Same weight>0 filter as the onset attestation union above --
             # see its own comment for why.
             attested_coda_clusters = frozenset().union(
@@ -2585,7 +2596,7 @@ def generate_phonology(
     coda_triples: tuple[tuple[str, str, str], ...] = ()
     onset_quads: tuple[tuple[str, str, str, str], ...] = ()
     coda_quads: tuple[tuple[str, str, str, str], ...] = ()
-    if reference_profiles and cluster_strictness > 0.0:
+    if weighted_profiles and cluster_strictness > 0.0:
         # Own rng, so a language with no curated triples spends no draws at
         # all and every seeded generation stays byte-identical.
         triple_rng = random.Random(f"{spec.seed}:triples")

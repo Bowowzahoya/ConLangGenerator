@@ -6,7 +6,7 @@ mechanism alongside the statistical phoneme-frequency bias
 import random
 
 from conlang_generator.core.phonology import SyllableStructure
-from conlang_generator.core.spec import GenerationSpec
+from conlang_generator.core.spec import GenerationSpec, SeedExample
 from conlang_generator.core.traits import TraitProfile
 from conlang_generator.generation import phonology_gen, syllable_splice
 from conlang_generator.generation.generator import generate_language
@@ -51,6 +51,44 @@ def test_donor_syllables_is_cached_and_deterministic():
 def test_has_donors_true_for_a_curated_profile_false_otherwise():
     assert syllable_splice.has_donors(((_KOREAN, 1.0),))
     assert not syllable_splice.has_donors(())
+
+
+def test_seed_donor_syllables_extracts_clean_single_vowel_nucleus_syllables():
+    inventory, structure, _, _ = _phonology(1)
+    examples = (
+        SeedExample(gloss="a", form="a", ipa="tapa"),
+        SeedExample(gloss="b", form="b", ipa="kona"),
+    )
+    donors = syllable_splice.seed_donor_syllables(examples, inventory, structure)
+    assert donors
+    for donor in donors:
+        assert donor.nucleus in inventory.vowel_symbols()
+        assert all(s not in inventory.vowel_symbols() for s in donor.onset)
+        assert all(s not in inventory.vowel_symbols() for s in donor.coda)
+
+
+def test_seed_donor_syllables_is_empty_without_any_seed_examples():
+    inventory, structure, _, _ = _phonology(1)
+    assert syllable_splice.seed_donor_syllables((), inventory, structure) == ()
+
+
+def test_seed_donor_syllables_skips_a_word_with_no_ipa():
+    inventory, structure, _, _ = _phonology(1)
+    examples = (SeedExample(gloss="a", form="a"),)  # ipa=None
+    assert syllable_splice.seed_donor_syllables(examples, inventory, structure) == ()
+
+
+def test_has_donors_with_extra_donor_syllables_for_the_seed_words_profile():
+    from conlang_generator.generation import phonology_gen as pg
+
+    inventory, structure, _, _ = _phonology(1)
+    examples = (SeedExample(gloss="a", form="a", ipa="tapa"),)
+    seed_profile, weight = pg.seed_structural_profile(
+        examples, tuple(c.ipa for c in pg.ALL_CONSONANTS), tuple(v.ipa for v in pg.ALL_VOWELS), (),
+    )
+    donors = syllable_splice.seed_donor_syllables(examples, inventory, structure)
+    assert syllable_splice.has_donors(((seed_profile, weight),), donors)
+    assert not syllable_splice.has_donors(((seed_profile, weight),), ())  # no extra pool -> nothing to draw
 
 
 def test_commonness_ranks_a_very_common_onset_above_a_rare_one():
@@ -260,3 +298,35 @@ def test_syllable_splice_rate_measured_across_a_real_lexicon_lands_near_the_requ
     spliced = [e for e in entries if e.notes.startswith("spliced word:")]
     rate = len(spliced) / len(entries)
     assert 0.65 < rate < 0.95, f"measured splice rate {rate:.2f} across {len(entries)} words should sit near 0.8"
+
+
+# --- splicing from the user's own seed words, with no named source language
+
+
+_SEED_EXAMPLES = tuple(
+    SeedExample(gloss=f"w{i}", form="w", ipa=f"{'kz' if i % 2 == 0 else 'tm'}{'aoeiu'[i % 5]}t{'aoeiu'[(i + 2) % 5]}")
+    for i in range(30)
+)
+
+
+def _seed_language(examples_source_weight=1.0, seed_examples=_SEED_EXAMPLES, seed=3):
+    traits = TraitProfile(
+        source_languages=(), syllable_splice_rate=1.0, syllable_splice_deviation_rate=0.0,
+        examples_source_weight=examples_source_weight,
+    )
+    spec = GenerationSpec(prompt="p", seed=seed, traits=traits, seed_examples=seed_examples)
+    return generate_language("T", spec, FakeLLMClient())
+
+
+def test_seed_words_donate_syllables_when_no_named_source_language_has_any():
+    language = _seed_language()
+    spliced = [e for e in language.lexicon.entries if e.notes.startswith("spliced word:")]
+    assert spliced, "a seed-only run with syllable_splice_rate=1.0 should still splice from its own seed words"
+    for entry in spliced:
+        assert entry.notes == "spliced word: seed words"
+
+
+def test_examples_source_weight_zero_suppresses_seed_word_splicing():
+    language = _seed_language(examples_source_weight=0.0)
+    spliced = [e for e in language.lexicon.entries if e.notes.startswith("spliced word:")]
+    assert not spliced

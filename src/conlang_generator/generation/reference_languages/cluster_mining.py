@@ -84,7 +84,7 @@ def mined_cluster_tiers(name: str) -> tuple[_ClusterTiers, _ClusterTiers]:
     higher raw count, then merged back into one dict per position. Counts
     are word-*type*, not token -- a cluster recurring within one word (two
     separate runs, or twice in the same run) only adds 1 to its own count,
-    same discipline ``phonology_gen._seed_structural_profile``'s own
+    same discipline ``phonology_gen.seed_structural_profile``'s own
     mining already established (and the same bug to avoid: never
     ``Counter.update(dict.fromkeys(...))``, which silently turns every
     count into ``None``). Empty or thin real-word corpora degrade to

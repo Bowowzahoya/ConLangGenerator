@@ -740,7 +740,7 @@ class TraitProfile(BaseModel, frozen=True):
     weight is the only lever."""
     examples_source_weight: float = Field(default=1.0, ge=0.0, le=1.0)
     """Roadmap section 6's phonology slice: a multiplier on the *existing*
-    automatic weight ``phonology_gen._seed_structural_profile`` already
+    automatic weight ``phonology_gen.seed_structural_profile`` already
     gives the user's own seed words (``--example``/``--examples-file``,
     resolved IPA only) when it folds their syllable shape, cluster
     identity, and per-position frequency tiers into ``generate_phonology``'s
@@ -752,7 +752,7 @@ class TraitProfile(BaseModel, frozen=True):
     phonological influence entirely -- useful when they were given only to
     fix irregular forms (``SeedForm``), not meant to bias the rest of the
     phonology. A value in between scales the pull down without turning it
-    off. See ``phonology_gen._seed_structural_profile``'s own docstring for
+    off. See ``phonology_gen.seed_structural_profile``'s own docstring for
     exactly what is (and, per ``docs/LIMITATIONS.md``'s "Seed words"
     section, still isn't) read from the word list -- phonology only; grammar/
     romanization/historical-affinity/``typical_*`` consumers don't read this

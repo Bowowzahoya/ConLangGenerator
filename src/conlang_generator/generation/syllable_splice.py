@@ -42,7 +42,8 @@ import random
 from typing import NamedTuple
 
 from conlang_generator.core.phonology import PhonemeInventory, SyllableStructure
-from conlang_generator.generation import phoneme_fit, phonology_gen, word_builder
+from conlang_generator.core.spec import SeedExample
+from conlang_generator.generation import ipa_tokenizer, phoneme_fit, phonology_gen, word_builder
 from conlang_generator.generation.reference_languages import FREQUENCY_TIER_WEIGHTS, ReferenceLanguageProfile
 from conlang_generator.generation.reference_languages import real_stress
 from conlang_generator.generation.reference_languages.real_lexicon import real_words
@@ -89,13 +90,68 @@ def _donor_syllables(profile_name: str) -> tuple[DonorSyllable, ...]:
     return tuple(donors)
 
 
-def has_donors(weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...]) -> bool:
+def seed_donor_syllables(
+    seed_examples: tuple[SeedExample, ...], inventory: PhonemeInventory, structure: SyllableStructure,
+) -> tuple[DonorSyllable, ...]:
+    """The same "clean syllable" extraction ``_donor_syllables`` does for a
+    named profile's curated vocabulary, but for the user's own seed words --
+    deliberately *not* routed through ``_donor_syllables``'s ``lru_cache``
+    (keyed by profile *name* alone): the pseudo-profile is always named
+    ``"seed words"``, but its actual content varies per generation run, so
+    caching by that name would leak one run's syllables into another's (a
+    real hazard in the long-running web server). Also deliberately not
+    ``real_stress.tokens``/``syllable_starts`` (which need a *named*
+    profile's own curated phoneme inventory and syllable structure to
+    tokenize/syllabify against) -- there's no such curated data for seed
+    words, so this tokenizes against *this run's own* ``inventory`` and
+    finds the maximal-onset split against *this run's own* ``structure``
+    instead. A word whose IPA doesn't resolve to a clean, single-vowel-
+    nucleus-per-syllable split abstains entirely for that syllable, same
+    "abstain rather than guess wrong" discipline ``phonology_gen.
+    _seed_orthography_profile`` already uses for seed spelling."""
+    symbols = inventory.all_symbols()
+    vowel_symbols = frozenset(inventory.vowel_symbols())
+    donors: list[DonorSyllable] = []
+    for example in seed_examples:
+        if example.ipa is None:
+            continue
+        tokens = ipa_tokenizer.symbols_only(example.ipa, symbols)
+        vowel_positions = [i for i, t in enumerate(tokens) if t in vowel_symbols]
+        if not vowel_positions:
+            continue  # no nucleus at all -- nothing to lift a syllable from
+        starts = [0]
+        for prev, nxt in zip(vowel_positions, vowel_positions[1:]):
+            run = tokens[prev + 1 : nxt]
+            onset_len = 0
+            for length in range(min(len(run), 4), 0, -1):
+                if structure.is_valid_syllable(run[len(run) - length :], tokens[nxt], ()):
+                    onset_len = length
+                    break
+            starts.append(nxt - onset_len)
+        for k, start in enumerate(starts):
+            end = starts[k + 1] if k + 1 < len(starts) else len(tokens)
+            span = tokens[start:end]
+            span_vowel_positions = [i for i, s in enumerate(span) if s in vowel_symbols]
+            if len(span_vowel_positions) != 1:
+                continue  # fused diphthong/offglide nucleus, or a vowelless span -- skip
+            v = span_vowel_positions[0]
+            donors.append(DonorSyllable(onset=span[:v], nucleus=span[v], coda=span[v + 1 :]))
+    return tuple(donors)
+
+
+def has_donors(
+    weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...],
+    extra_donor_syllables: tuple[DonorSyllable, ...] = (),
+) -> bool:
     """Whether any matched profile has curated real vocabulary to splice
     from at all -- the caller's own cheap gate before rolling
     ``syllable_splice_rate``, so a sourceless or uncurated-only run never
     spends an ``rng`` draw it would with every other axis in this project
-    stay a no-op for."""
-    return any(_donor_syllables(p.name) for p, _ in weighted_profiles)
+    stay a no-op for. ``extra_donor_syllables`` (the seed-word pool, see
+    ``seed_donor_syllables``) counts too -- matched by the profile literally
+    named ``"seed words"``, the same fold-in ``phonology_gen.generate_
+    phonology`` already does for its own weighted profiles."""
+    return any(_donors_for(p, extra_donor_syllables) for p, _ in weighted_profiles)
 
 
 def _tier_weight(symbol: str, tiers: dict[str, tuple[str, ...]]) -> float:
@@ -130,8 +186,20 @@ def _tiered_draw(rng: random.Random, tiers: dict[str, tuple[str, ...]]) -> str |
     return rng.choices([symbol for symbol, _ in members], weights=[weight for _, weight in members])[0]
 
 
+def _donors_for(
+    profile: ReferenceLanguageProfile, extra_donor_syllables: tuple[DonorSyllable, ...]
+) -> tuple[DonorSyllable, ...]:
+    """Routes the seed-word pseudo-profile to its own per-run donor pool
+    instead of the named-profile registry (see ``seed_donor_syllables``'s
+    own docstring for why it can't be cached by name like every other
+    profile)."""
+    return extra_donor_syllables if profile.name == "seed words" else _donor_syllables(profile.name)
+
+
 def _choose_donor(
-    rng: random.Random, weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...]
+    rng: random.Random,
+    weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...],
+    extra_donor_syllables: tuple[DonorSyllable, ...] = (),
 ) -> tuple[DonorSyllable, ReferenceLanguageProfile]:
     """One donor syllable: first which matched profile to draw from
     (weighted by ``source_language_weights``, restricted to profiles that
@@ -139,9 +207,9 @@ def _choose_donor(
     syllables (weighted by ``_commonness``) -- the same two-level "which
     language, then how common within it" shape ``_resolve_position_
     multipliers`` already composes elsewhere."""
-    available = tuple((p, w) for p, w in weighted_profiles if _donor_syllables(p.name))
+    available = tuple((p, w) for p, w in weighted_profiles if _donors_for(p, extra_donor_syllables))
     profile = rng.choices([p for p, _ in available], weights=[w for _, w in available])[0]
-    donors = _donor_syllables(profile.name)
+    donors = _donors_for(profile, extra_donor_syllables)
     chosen = rng.choices(donors, weights=[_commonness(d, profile) for d in donors])[0]
     return chosen, profile
 
@@ -212,6 +280,7 @@ def build_spliced_word(
     num_syllables: int,
     weighted_profiles: tuple[tuple[ReferenceLanguageProfile, float], ...],
     deviation_rate: float = 0.0,
+    extra_donor_syllables: tuple[DonorSyllable, ...] = (),
 ) -> SplicedWord | None:
     """A ``num_syllables``-syllable ``SplicedWord``, each syllable
     independently spliced from a real donor syllable (see
@@ -220,14 +289,16 @@ def build_spliced_word(
     ready to pass as ``word_builder.build_word``'s own ``prebuilt_
     syllables``. ``None`` when no profile in ``weighted_profiles`` has any
     curated real vocabulary at all (the caller should fall back to
-    ordinary generation)."""
-    if not has_donors(weighted_profiles):
+    ordinary generation). ``extra_donor_syllables`` is the seed-word donor
+    pool (see ``seed_donor_syllables``) for whichever profile in
+    ``weighted_profiles`` is literally named ``"seed words"``."""
+    if not has_donors(weighted_profiles, extra_donor_syllables):
         return None
     syllables: list[tuple[tuple[str, ...], str, tuple[str, ...]]] = []
     languages: list[str] = []
     prev_coda_final: str | None = None
     for i in range(num_syllables):
-        donor, profile = _choose_donor(rng, weighted_profiles)
+        donor, profile = _choose_donor(rng, weighted_profiles, extra_donor_syllables)
         donor = _deviate(rng, donor, profile, deviation_rate)
         onset, nucleus, coda = _fit_and_repair(
             rng, donor, inventory, structure, prev_coda_final, i == num_syllables - 1, i == 0,

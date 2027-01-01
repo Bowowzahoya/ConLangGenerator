@@ -84,6 +84,8 @@ def coin_word(
                 syllable_border_strictness=language.spec.traits.syllable_border_strictness,
                 identical_consonant_avoidance=language.spec.traits.identical_consonant_avoidance,
                 homorganic_boundary_avoidance=language.spec.traits.homorganic_boundary_avoidance,
+                seed_examples=language.spec.seed_examples,
+                examples_source_weight=language.spec.traits.examples_source_weight,
             )
         if language.lexicon.by_form(entry.romanization) is None:
             return entry
