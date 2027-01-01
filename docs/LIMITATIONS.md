@@ -273,10 +273,25 @@ not done yet. Broader architecture notes live in `architecture/OVERVIEW.md`.
   table of plain English phonemes (`SAPI_EXACT_SYMBOLS`, ~39 symbols) plus a feature-flag heuristic
   (ejective/breathy/pharyngealized/pharyngeal/click -> "poor", everything else outside the curated
   table -> "approximate") -- never verified by ear against a real installed voice.
-- **Fidelity is about the IPA-to-engine-input mapping, not the acoustic output.** A bare click (e.g.
-  `ǀ`) rates "exact" for eSpeak because Kirshenbaum has a real, dedicated click letter for it -- whether
-  espeak-ng's own synthesizer actually produces an audible click is a separate question this project
-  has never verified for any symbol, by any engine (see "Untested by ear" in `docs/DEFERRED.md`).
+- **Fidelity is about the IPA-to-engine-input mapping, not the acoustic output -- eSpeak's own
+  `en-us` voice is now verified by real WAV-amplitude measurement, not just by mnemonic plausibility,
+  but only for eSpeak.** Prompted by a real report (clicking a sound's own play button in the web
+  UI's "Sound inventory" produced no audible sound for a large number of symbols): every symbol in
+  this project's ~255-symbol global phoneme pool was actually synthesized through eSpeak-ng 1.52.0's
+  `en-us` voice and its WAV output inspected for nonzero amplitude, not just checked for a successful
+  `synthesize()` call (a silent WAV is still a valid, non-empty file -- `synthesize()`'s own
+  True/False contract can't see the difference). 37 symbols -- mostly retroflex/uvular/implosive
+  consonants, epiglottal/pharyngeal fricatives, a bare click letter with no preceding base consonant,
+  and several vowels (æ/ɑ/ɐ/ɨ/y/ø/œ/ɯ/ɤ and their long forms) -- turned out to synthesize as pure
+  silence under this specific engine version and voice, even though their Kirshenbaum mnemonic is a
+  real, documented 1:1 mapping. Fixed in `speech.ipa_to_kirshenbaum._BASE_BY_IPA`: each now routes to
+  a different, audible fallback instead (see `_ESPEAK_SILENT_UNDER_EN_US`'s own docstring for the
+  full list and the fallback chosen for each), with fidelity correctly downgraded to "approximate".
+  This was a real, narrow empirical finding about *this* eSpeak-ng version/voice combination, not a
+  general claim about Kirshenbaum -- a different espeak-ng version, or a non-English voice, could
+  behave differently, and this hasn't been re-verified after an eSpeak-ng upgrade. SAPI and Piper's
+  own acoustic output remain unverified by ear (still tracked in "Untested by ear" in
+  `docs/DEFERRED.md`) -- only eSpeak had a cheap, scriptable way to inspect raw PCM samples directly.
 - **A tonal word's segmental fidelity rating doesn't reflect eSpeak's own tone-triggered voice switch.**
   `speech.phoneme_coverage.word_fidelity` rates each symbol's own Kirshenbaum mapping the same way
   whether or not the word ends up tonal -- but a tonal word is actually voiced entirely by eSpeak's

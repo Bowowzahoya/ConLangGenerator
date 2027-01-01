@@ -56,6 +56,46 @@ def test_espeak_client_reports_unavailable_when_not_installed(tmp_path: Path):
     assert not output.exists()
 
 
+def _wav_peak_amplitude(path: Path) -> int:
+    """The largest absolute 16-bit sample in ``path`` -- 0 means the file
+    is real but pure silence, the failure mode ``synthesize()``'s own
+    "did it return True" contract can't see: a silent WAV is still a
+    valid, non-empty file. Used below to catch exactly that, not just
+    the simpler "a file got written" check every other real-backend test
+    here already does."""
+    import struct
+    import wave
+
+    with wave.open(str(path), "rb") as wav_file:
+        frames = wav_file.readframes(wav_file.getnframes())
+    if not frames:
+        return 0
+    sample_count = len(frames) // 2
+    samples = struct.unpack(f"<{sample_count}h", frames[: sample_count * 2])
+    return max(abs(s) for s in samples) if samples else 0
+
+
+@pytest.mark.skipif(not _ESPEAK_AVAILABLE, reason="espeak-ng not installed on this machine")
+def test_espeak_client_never_synthesizes_pure_silence_for_a_known_phoneme(tmp_path: Path):
+    # Regression guard for a real bug found by playing sounds in the web UI's
+    # own "Sound inventory" -- several Kirshenbaum mnemonics that are
+    # genuine 1:1 IPA mappings (e.g. "d." for retroflex /ɖ/, "A" for /ɑ/,
+    # "Y" for /ø/) synthesize as a valid, correctly-sized WAV file under
+    # espeak-ng 1.52.0's en-us voice, but every sample in it is zero --
+    # `synthesize()` reports success (a real file got written) even though
+    # nothing is actually audible. `speech.ipa_to_kirshenbaum._BASE_BY_IPA`
+    # now routes every symbol in `_ESPEAK_SILENT_UNDER_EN_US` to a
+    # different, audible fallback instead -- this directly exercises a
+    # sample of them through the real engine, not just the conversion
+    # table, since the table alone can't see engine-level silence.
+    client = tts.build_tts_client("espeak")
+    for i, ipa_word in enumerate(("ɖə", "ɢə", "ħə", "ʕə", "ɸə", "ɽə", "ǃə", "æ", "ɑ", "ø", "y", "ɯ")):
+        output = tmp_path / f"sound-{i}.wav"  # an ASCII filename -- the IPA symbol itself is the
+        # input text, not the path; a non-ASCII *path* is a separate, unrelated failure mode on Windows
+        assert client.synthesize(ipa_word, output) is True
+        assert _wav_peak_amplitude(output) > 0, f"{ipa_word!r} synthesized as pure silence"
+
+
 @pytest.mark.skipif(not _IS_WINDOWS, reason="SAPI is Windows-only")
 def test_sapi_client_synthesizes_a_real_wav_file(tmp_path: Path):
     client = tts.build_tts_client("sapi")

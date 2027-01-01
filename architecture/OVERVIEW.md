@@ -12044,3 +12044,50 @@ blend.py` (typological-trait axis via a real curated-value difference, Icelandic
 `typical_contact_intensity`), `tests/test_webui.py` and `tests/test_cli.py` (`_parse_axis_weight_
 overrides` directly) -- each axis gets both an effect test and a no-op test confirming an unset override
 reproduces the global-weight behavior exactly.
+
+- **Fix: 37 phonemes synthesized as pure silence under eSpeak-ng's `en-us` voice, not merely a poor
+  approximation.** User report: clicking "Play this sound" on a phoneme badge in the web UI's own
+  "Sound inventory" section (e.g. `/øː/`) produced no audible sound at all, for what turned out to be a
+  large share of the phoneme pool. `speech.phoneme_coverage`'s own fidelity rating (`"exact"`/
+  `"approximate"`/`"poor"`) measures only whether the IPA-to-Kirshenbaum *translation* is a clean 1:1
+  mapping (`speech.ipa_to_kirshenbaum.convert_symbol`) -- it has never measured whether espeak-ng's
+  synthesizer actually produces audible output for that mnemonic, a gap `docs/LIMITATIONS.md` already
+  flagged as unverified. Investigated directly: every symbol in `generation.phonology_gen.ALL_CONSONANTS`/
+  `ALL_VOWELS` (255 total) was synthesized through eSpeak-ng 1.52.0's real `en-us` voice (a trailing
+  schwa appended for consonants, matching `webui/static/index.html`'s own `soundPlaybackIpa` convention)
+  and the resulting WAV's peak 16-bit sample inspected -- `EspeakTTSClient.synthesize()`'s own True/False
+  contract can't see this failure mode, since a silent WAV is still a real, correctly-sized, successfully
+  written file. Found 37 symbols (`ɖ`, `ɢ`, `ʁ`, `ɓ`, `ɗ`, `ɠ`, `ħ`, `ʕ`, `ʜ`, `ʢ`, `ɸ`, `ɰ`, `ɽ`, `ǃ` and
+  their modifier-stripped/compound derivatives; vowels `æ`, `ɑ`, `ɐ`, `ɨ`, `y`, `ø`, `œ`, `ɯ`, `ɤ` and
+  their long/diphthong forms) that are genuine, documented Kirshenbaum mappings but produce literal
+  all-zero-sample audio under this specific engine version/voice -- mostly mnemonics using a bare ASCII
+  digit or a `.`/`<`/backtick suffix this `en-us` voice's own phoneme data apparently has no entry for,
+  plus `"ǃ"` alone (every *other* click mnemonic here already pairs its click letter with a preceding
+  base consonant, which is in fact what makes those audible; a bare `"!"` has nothing to attach to).
+
+  Fixed in `speech/ipa_to_kirshenbaum.py`'s `_BASE_BY_IPA`: each affected symbol now maps to a different,
+  empirically-confirmed-audible fallback instead (e.g. `ɖ`→plain `"d"`, `ħ`→plain `"h"`, `ǃ`→`"t!"`;
+  vowels consistently drop rounding to keep frontness for a front-rounded vowel and drop unroundedness to
+  keep backness for a back-unrounded one -- `y`/`ø`/`œ`→`i`/`e`/`E`, `ɯ`/`ɤ`→`u`/`o`), with a new
+  `_ESPEAK_SILENT_UNDER_EN_US` frozenset documenting exactly which symbols this covers and why (so a
+  future reader doesn't have to re-derive the measurement), folded into `_APPROXIMATE_DIRECT_HITS` so the
+  fidelity rating stays honest (these are no longer "exact" mappings). Re-ran the full 255-symbol sweep
+  after the fix: zero remaining silent symbols. This is a narrow, version/voice-specific empirical
+  finding, not a general claim about Kirshenbaum -- documented as such in `docs/LIMITATIONS.md` rather
+  than treated as a universal fact about espeak-ng.
+
+  A second, unrelated discovery during verification: the web UI's own `tts_cache.CachingTTSClient` caches
+  synthesized audio to disk keyed by `{engine identity}|{ipa text}` only -- a sound already played (and
+  cached) *before* this fix keeps serving its stale, silent cached copy afterward, since the cache key
+  has no dependency on the conversion table's own version. Not changed (the cache's existing contract is
+  otherwise correct and a cache-busting mechanism is out of scope here); `.cache/tts_cache/` simply needs
+  a one-time clear after this fix for anyone who already played an affected sound in a long-running
+  session.
+
+  **Verified**: new `tests/test_tts.py::test_espeak_client_never_synthesizes_pure_silence_for_a_known_
+  phoneme` (gated on espeak-ng being installed, like every other real-engine test in that file) actually
+  shells out to eSpeak for a sample of the fixed symbols and asserts nonzero peak amplitude, not just a
+  successful `synthesize()` call -- the only test in the suite that can see this failure mode at all.
+  Also verified live in the browser: `moorian-mixed-60-30-10`'s own `/øː/` sound-inventory badge, clicked
+  via the web UI after clearing the stale cache, now returns a real non-silent WAV (confirmed via a raw
+  `fetch`/`DataView` peak-sample check in the page itself, not just a 200 response).
