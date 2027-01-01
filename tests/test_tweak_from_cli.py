@@ -210,6 +210,65 @@ def test_exclude_romanization_bans_a_literal_spelling_outright(tmp_path, monkeyp
     assert "kk" not in spellings
 
 
+def test_force_exclude_vowel_removes_a_vowel_from_the_inventory(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "no-oe", "--seed", "1", "--llm", "fake",
+            "--source-language", "Korean",
+            "--force-exclude-vowel", "øː", "--force-exclude-vowel", "ø",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    language = repo.load("no-oe")
+    symbols = language.phonology.vowel_symbols()
+    assert "øː" not in symbols
+    assert "ø" not in symbols
+
+
+def test_force_nucleus_frequency_overrides_a_vowels_own_sampling_weight(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "boosted-i", "--seed", "1", "--llm", "fake",
+            "--force-nucleus-frequency", "i=7.5",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    language = repo.load("boosted-i")
+    assert dict(language.syllable_structure.nucleus_symbol_multipliers)["i"] == 7.5
+
+
+def test_force_romanization_wins_outright_over_a_korean_biased_schemes_own_curated_rule(tmp_path, monkeypatch):
+    runner = _runner(tmp_path, monkeypatch)
+    result = runner.invoke(
+        cli_main.app,
+        [
+            "generate", "--prompt", "p", "--name", "korean-th", "--seed", "1", "--llm", "fake",
+            "--source-language", "Korean", "--strictness", "1.0",
+            "--force-romanization", "tʼ=th",
+        ],
+    )
+    assert result.exit_code == 0
+
+    from conlang_generator.storage.yaml_backend import YamlLanguageRepository
+
+    repo = YamlLanguageRepository(tmp_path / "conlangs")
+    language = repo.load("korean-th")
+    by_ipa = {rule.ipa: rule.latin for rule in language.romanization.rules}
+    assert by_ipa["tʼ"] == "th"
+
+
 def test_tweak_from_adapt_words_keeps_the_same_glosses(tmp_path, monkeypatch):
     runner = _runner(tmp_path, monkeypatch)
     _make_base(runner)

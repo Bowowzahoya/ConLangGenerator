@@ -946,9 +946,25 @@ falls through past Korean's own `tʼ -> tt` deviation to its contact-table
 fallback instead, spelling the same sound `t'` (apostrophe) rather than a
 doubled letter.
 
+- `--force-romanization SYMBOL=SPELLING` (repeatable) -- the inverse of
+  `--exclude-romanization`: forces one exact `(ipa, latin)` mapping, e.g.
+  `--force-romanization "tʰ=th"`. Unlike every other orthography flag
+  above, this doesn't ban a candidate and fall through to the next tier --
+  it's a direct answer, checked *before* any tier (a matched source
+  language's own curated deviation included), for a spelling no named
+  style axis could ever reach on its own (e.g. plain ASCII `"th"` for
+  aspiration rather than a scheme's own capital-`"H"` digraph or literal
+  IPA `"ʰ"` modifier letter):
+
+```bash
+conlang generate --prompt "a trading language" --name plain-h-aspiration \
+  --llm fake --force-romanization "pʰ=ph" --force-romanization "tʰ=th" --force-romanization "kʰ=kh"
+```
+
 `--orthography-style` sets the whole starting point; any of the other
-seven then override just that one axis on top, so they compose across
-different presets:
+flags then override just that one axis (or, for `--exclude-romanization`/
+`--force-romanization`, one specific symbol) on top, so they compose
+across different presets:
 
 ```bash
 conlang generate --prompt "a trading language" --name doubling-with-digits \
@@ -962,7 +978,7 @@ true`, and `tone_strategy: postposed_digit` all at once. The same eight
 flags work with `--evolve-from` too, as a deliberate, user-triggered
 orthography reform mid-evolution (see below).
 
-### Forcing specific phonotactics (`--force-onset-exclude`, `--force-coda-frequency`, `--force-exclude-cluster`, `--force-exclude-sound`)
+### Forcing specific phonotactics (`--force-onset-exclude`, `--force-coda-frequency`, `--force-exclude-cluster`, `--force-exclude-sound`, `--force-exclude-vowel`, `--force-nucleus-frequency`)
 
 The above orthography-forcing flags are spelling-layer only -- they never
 change which *sounds* occur or where. For a purely creative positional
@@ -970,7 +986,7 @@ preference no real source language's own curated data could ever justify
 on its own (e.g. "this one uvular stop should never start a syllable, and
 should show up noticeably more often at the end of one"), for banning a
 specific cluster outright (e.g. "no doubled /p/ or /t/"), or for banning a
-sound entirely (e.g. "no ejectives at all"), four more flags force the
+sound entirely (e.g. "no ejectives at all"), six more flags force the
 underlying phonotactics directly, same "guaranteed, not just likely"
 spirit as the orthography flags above:
 
@@ -999,14 +1015,25 @@ spirit as the orthography flags above:
   never appears in onset *or* coda, never appears in `phonology.yaml`'s
   own consonant list, and is removed even if a seed word's own IPA would
   otherwise force it into the inventory.
+- `--force-exclude-vowel SYMBOL` (repeatable) -- the vowel-inventory
+  mirror of `--force-exclude-sound`: removes a literal IPA vowel symbol
+  from the vowel inventory entirely, e.g. `--force-exclude-vowel "ɔː"` to
+  drop a long vowel while keeping its short counterpart.
+- `--force-nucleus-frequency SYMBOL=MULTIPLIER` (repeatable) -- the
+  nucleus (vowel) mirror of `--force-coda-frequency`: multiplies that
+  vowel symbol's own in-word sampling weight (`1.0` is a no-op); useful
+  for a purely creative preference like "this one vowel should show up
+  noticeably more often than its own base prevalence would otherwise
+  give it."
 
 ```bash
 conlang generate --prompt "a language with one unusual coda-only sound" \
   --name coda-q-demo --llm fake --force-onset-exclude q --force-coda-frequency q=4.0 \
-  --force-exclude-cluster p,p --force-exclude-cluster t,t --force-exclude-sound "tʼ"
+  --force-exclude-cluster p,p --force-exclude-cluster t,t --force-exclude-sound "tʼ" \
+  --force-exclude-vowel "ɔː" --force-nucleus-frequency "i=2.0"
 ```
 
-All four apply after the normal reference-profile-driven phonotactics
+All six apply after the normal reference-profile-driven phonotactics
 roll, so they win outright over it, and all compose with
 `--source-language`/`--trait` as usual. They also work with
 `--tweak-from --words regenerate` (see below), letting an existing saved

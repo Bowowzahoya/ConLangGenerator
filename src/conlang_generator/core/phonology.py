@@ -419,6 +419,21 @@ class PhonotacticsForce(BaseModel, frozen=True):
     already-filtered inventory, so excluding a symbol here also removes it
     from every cluster, pair-restriction, and frequency table that
     mentions it -- no separate bookkeeping needed."""
+    exclude_vowels: tuple[str, ...] = ()
+    """The vowel-inventory mirror of ``exclude_consonants`` -- symbols
+    forced out of the vowel inventory entirely (e.g. a long vowel the
+    user wants gone while its short counterpart stays, ``("ɔː",)``).
+    Applied the same way, right after vowel-inventory selection, stronger
+    than the seed words' own ``must_include`` floor for the same reason."""
+    nucleus_frequency_multiplier: tuple[tuple[str, float], ...] = ()
+    """The nucleus-position (vowel) mirror of ``coda_frequency_
+    multiplier`` -- a per-symbol in-word sampling-weight override merged
+    into ``SyllableStructure.nucleus_symbol_multipliers``, replacing
+    (not composing with) any existing entry for the same symbol. Useful
+    for a purely creative preference no named source language's own
+    curated data could justify -- e.g. wanting one particular vowel to
+    show up noticeably more often than the normal reference-biased roll
+    would give it on its own."""
 
 
 class PairSubstitution(BaseModel, frozen=True):

@@ -224,29 +224,32 @@ def _parse_trait_overrides(
     return overrides
 
 
-def _parse_coda_frequency_overrides(raw_entries: list[str]) -> tuple[tuple[str, float], ...]:
-    """Parses repeatable ``--force-coda-frequency SYMBOL=MULTIPLIER``
-    entries for ``PhonotacticsForce.coda_frequency_multiplier``. Unlike
-    ``_parse_trait_overrides``, ``SYMBOL`` is any literal IPA string, not
-    checked against a fixed allowlist (there's no closed set of possible
-    phoneme symbols worth enumerating here) -- only the multiplier's own
-    numeric shape is validated. A later entry for the same symbol
-    overrides an earlier one, same permissive rule as every other
-    repeatable NAME=VALUE flag."""
+def _parse_frequency_overrides(raw_entries: list[str], flag_name: str) -> tuple[tuple[str, float], ...]:
+    """Parses repeatable ``FLAG_NAME SYMBOL=MULTIPLIER`` entries, shared by
+    ``--force-coda-frequency`` (``PhonotacticsForce.coda_frequency_
+    multiplier``) and ``--force-nucleus-frequency`` (``PhonotacticsForce.
+    nucleus_frequency_multiplier``) -- the two are positional mirrors of
+    each other and parse identically, only the target field differs.
+    Unlike ``_parse_trait_overrides``, ``SYMBOL`` is any literal IPA
+    string, not checked against a fixed allowlist (there's no closed set
+    of possible phoneme symbols worth enumerating here) -- only the
+    multiplier's own numeric shape is validated. A later entry for the
+    same symbol overrides an earlier one, same permissive rule as every
+    other repeatable NAME=VALUE flag."""
     overrides: dict[str, float] = {}
     for entry in raw_entries:
         symbol, sep, raw_value = entry.partition("=")
         symbol = symbol.strip()
         if not sep or not symbol:
-            typer.echo(f"error: --force-coda-frequency must be 'SYMBOL=MULTIPLIER', got {entry!r}", err=True)
+            typer.echo(f"error: {flag_name} must be 'SYMBOL=MULTIPLIER', got {entry!r}", err=True)
             raise typer.Exit(code=1)
         try:
             value = float(raw_value)
         except ValueError:
-            typer.echo(f"error: --force-coda-frequency multiplier must be a number, got {entry!r}", err=True)
+            typer.echo(f"error: {flag_name} multiplier must be a number, got {entry!r}", err=True)
             raise typer.Exit(code=1) from None
         if value < 0.0:
-            typer.echo(f"error: --force-coda-frequency multiplier must be >= 0, got {entry!r}", err=True)
+            typer.echo(f"error: {flag_name} multiplier must be >= 0, got {entry!r}", err=True)
             raise typer.Exit(code=1)
         overrides[symbol] = value
     return tuple(overrides.items())
@@ -271,6 +274,24 @@ def _parse_cluster_overrides(raw_entries: list[str]) -> tuple[tuple[str, ...], .
             raise typer.Exit(code=1)
         clusters.append(symbols)
     return tuple(dict.fromkeys(clusters))
+
+
+def _parse_spelling_overrides(raw_entries: list[str]) -> tuple[tuple[str, str], ...]:
+    """Parses repeatable ``--force-romanization SYMBOL=SPELLING`` entries
+    for ``OrthographyForce.force_spellings``. ``SPELLING`` is any literal
+    string (unlike ``_parse_frequency_overrides``'s numeric value), kept
+    verbatim including surrounding case -- a later entry for the same
+    symbol overrides an earlier one, same permissive rule as every other
+    repeatable NAME=VALUE flag."""
+    overrides: dict[str, str] = {}
+    for entry in raw_entries:
+        symbol, sep, spelling = entry.partition("=")
+        symbol = symbol.strip()
+        if not sep or not symbol or not spelling:
+            typer.echo(f"error: --force-romanization must be 'SYMBOL=SPELLING', got {entry!r}", err=True)
+            raise typer.Exit(code=1)
+        overrides[symbol] = spelling
+    return tuple(overrides.items())
 
 
 def _parse_pos(text: str) -> PartOfSpeech:
@@ -600,6 +621,19 @@ def generate(
         "(--force-onset-exclude only restricts position) or one specific cluster (--force-exclude-cluster) -- "
         "so it never appears in the generated phonology or any coined word at all.",
     ),
+    force_exclude_vowel: list[str] = typer.Option(
+        [], "--force-exclude-vowel",
+        help="The vowel-inventory mirror of --force-exclude-sound -- force a literal IPA vowel symbol out of "
+        "the vowel inventory entirely (repeatable), e.g. --force-exclude-vowel \"ɔː\" to drop a long vowel "
+        "while keeping its short counterpart.",
+    ),
+    force_nucleus_frequency: list[str] = typer.Option(
+        [], "--force-nucleus-frequency",
+        help="The nucleus (vowel) mirror of --force-coda-frequency: force a literal IPA vowel symbol's own "
+        "in-word sampling weight, 'SYMBOL=MULTIPLIER' (repeatable), e.g. --force-nucleus-frequency 'ɨ=2.0' "
+        "to make a vowel show up noticeably more often than its own base prevalence would otherwise give it. "
+        "1.0 is a no-op; overrides any normally-resolved multiplier for the same symbol.",
+    ),
     evolve_from: str = typer.Option(
         None, "--evolve-from", help="Evolve an existing saved language via sound change instead of generating fresh (requires --years)."
     ),
@@ -654,6 +688,13 @@ def generate(
         "source language's own curated convention would otherwise use, falling through to whatever that symbol's next "
         "candidate spelling would have been instead. Bans the rendering, not the sound -- see --force-exclude-sound "
         "to remove a sound from the phonology entirely.",
+    ),
+    force_romanization: list[str] = typer.Option(
+        [], "--force-romanization",
+        help="Force one exact literal IPA symbol's own spelling outright, 'SYMBOL=SPELLING' (repeatable), e.g. "
+        "--force-romanization 'tʰ=th' --force-romanization 'ɔ=ö' for a specific desired spelling no style axis "
+        "or exotic-symbol-style table would naturally reach on its own. Unlike --exclude-romanization (a ban that "
+        "falls through to the next candidate), this is a direct answer -- checked first, before every other tier.",
     ),
     allow_all_caps: bool = typer.Option(
         False, "--allow-all-caps",
@@ -772,6 +813,7 @@ def generate(
         syllable_boundary_marker=_parse_enum_option(syllable_boundary_marker, SyllableBoundaryMarker, "--syllable-boundary-marker"),
         consonant_gemination_marked=consonant_gemination_marked,
         exclude_spellings=tuple(dict.fromkeys(exclude_romanization)),
+        force_spellings=_parse_spelling_overrides(force_romanization),
     )
     # Parsed here, not down with the fresh-generation path below, so --tweak-from's own branch can
     # read it too -- script_trait_overrides/forced_script_traits used to be parsed after that branch's
@@ -798,11 +840,18 @@ def generate(
     forced_phonotactics = (
         PhonotacticsForce(
             exclude_onset=tuple(dict.fromkeys(force_onset_exclude)),
-            coda_frequency_multiplier=_parse_coda_frequency_overrides(force_coda_frequency),
+            coda_frequency_multiplier=_parse_frequency_overrides(force_coda_frequency, "--force-coda-frequency"),
             exclude_clusters=_parse_cluster_overrides(force_exclude_cluster),
             exclude_consonants=tuple(dict.fromkeys(force_exclude_sound)),
+            exclude_vowels=tuple(dict.fromkeys(force_exclude_vowel)),
+            nucleus_frequency_multiplier=_parse_frequency_overrides(
+                force_nucleus_frequency, "--force-nucleus-frequency"
+            ),
         )
-        if force_onset_exclude or force_coda_frequency or force_exclude_cluster or force_exclude_sound
+        if (
+            force_onset_exclude or force_coda_frequency or force_exclude_cluster or force_exclude_sound
+            or force_exclude_vowel or force_nucleus_frequency
+        )
         else None
     )
 

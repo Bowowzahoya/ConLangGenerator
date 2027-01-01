@@ -2399,6 +2399,9 @@ def generate_phonology(
             phoneme_character_inventory_strictness=phoneme_character_inventory_strictness,
         )
     )
+    if spec.forced_phonotactics.exclude_vowels:
+        excluded_vowel_symbols = frozenset(spec.forced_phonotactics.exclude_vowels)
+        vowels = tuple(v for v in vowels if v.ipa not in excluded_vowel_symbols)
     inventory = PhonemeInventory(consonants=consonants, vowels=vowels)
     consonant_symbols = inventory.consonant_symbols()
     vowel_symbols_for_pairs = inventory.vowel_symbols()
@@ -2735,6 +2738,10 @@ def generate_phonology(
         merged_coda_multipliers = dict(coda_symbol_multipliers)
         merged_coda_multipliers.update(force.coda_frequency_multiplier)
         coda_symbol_multipliers = tuple(merged_coda_multipliers.items())
+    if force.nucleus_frequency_multiplier:
+        merged_nucleus_multipliers = dict(nucleus_symbol_multipliers)
+        merged_nucleus_multipliers.update(force.nucleus_frequency_multiplier)
+        nucleus_symbol_multipliers = tuple(merged_nucleus_multipliers.items())
     if force.exclude_clusters:
         excluded_clusters = frozenset(force.exclude_clusters)
         allowed_onset_clusters = tuple(c for c in allowed_onset_clusters if c not in excluded_clusters)

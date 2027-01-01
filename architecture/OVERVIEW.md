@@ -12091,3 +12091,54 @@ reproduces the global-weight behavior exactly.
   Also verified live in the browser: `moorian-mixed-60-30-10`'s own `/øː/` sound-inventory badge, clicked
   via the web UI after clearing the stale cache, now returns a real non-silent WAV (confirmed via a raw
   `fetch`/`DataView` peak-sample check in the page itself, not just a 200 response).
+
+- **Feature: three new `force_*` phonology/orthography primitives, for "Ancient Moorian" (evolved from
+  `moorian-mixed-60-30-10`, 512 words).** User wanted a creative revision of an existing saved language --
+  no ejectives (glottal stop for `'` instead), no `/ɔː/`/`/ø(ː)/` (with `/ɔ/` forced to spell `ö`), no
+  literal `ʰ`/`ʨ` in the romanization (plain `h`/`ch`-family digraphs instead), and `/ɨ/` at least twice
+  as common -- none of which any existing mechanism could do:
+  - `PhonotacticsForce.exclude_vowels: tuple[str, ...] = ()` (`core/phonology.py`) -- the vowel-inventory
+    mirror of the existing `exclude_consonants`, wired into `generate_phonology`
+    (`generation/phonology_gen.py`) the same way, right after `vowels = tuple(_select_vowels(...))`.
+    CLI: `--force-exclude-vowel SYMBOL` (repeatable).
+  - `PhonotacticsForce.nucleus_frequency_multiplier: tuple[tuple[str, float], ...] = ()` -- the nucleus
+    (vowel) mirror of the existing `coda_frequency_multiplier`, merged into the already-existing
+    `SyllableStructure.nucleus_symbol_multipliers` (that underlying per-position weighting mechanism
+    already existed; only the forcing field was new) in the same "explicit per-symbol overrides, applied
+    last" block `coda_frequency_multiplier` itself uses. CLI: `--force-nucleus-frequency SYMBOL=MULTIPLIER`
+    (repeatable); `cli/main.py`'s coda-frequency parser was generalized to `_parse_frequency_overrides(raw,
+    flag_name)` and shared by both flags rather than duplicated.
+  - `OrthographyForce.force_spellings: tuple[tuple[str, str], ...] = ()` (`core/romanization.py`) -- the
+    inverse of the existing `exclude_spellings`: an exact `(ipa, latin)` mapping checked *first* in
+    `_rules_for_symbol` (`generation/romanization_gen.py`), before any other tier and without touching
+    `rng` at all when empty -- a direct answer, not a ban that falls through to the next candidate (which
+    is what `exclude_spellings` already does). Threaded through both `generate_romanization` and
+    `evolve_romanization`'s `fresh_rules_for` closure, same as `exclude_spellings` was. CLI:
+    `--force-romanization SYMBOL=SPELLING` (repeatable).
+
+  Generating the actual "Ancient Moorian" language surfaced two real pitfalls worth recording, since
+  they'd recur for any similar "force a specific spelling" request: (1) `moorian-mixed-60-30-10`'s own
+  consonant inventory has `tɕʰ` and `tʃʰ` as two *separate* phonemes but no standalone unaspirated `tɕ` --
+  so deriving "aspirated = plain spelling + h" by reusing `tʃ`'s own already-established `"ch"` spelling
+  for `tɕʰ` too would have made both aspirated affricates spell identically as `"chh"`. Resolved by giving
+  `tɕʰ` a different, non-colliding base (`"tsy"`, reusing a base this same codebase's own digraph-style
+  table already uses for `tɕ` elsewhere) instead of literally honoring the user's "rather ch" suggestion for
+  this specific symbol. (2) Forcing `kʰ -> "kh"` collided with `χ`'s own pre-existing, unrelated `"kh"`
+  spelling in this language's contact-table-derived rules -- resolved by also forcing `χ -> "qh"` (freeing
+  "kh" for the aspirated-k convention the user actually asked for). Neither collision is a bug in the new
+  mechanism itself (it does exactly what it's told); both are reminders that `force_spellings` needs a
+  measure-first-then-force workflow (generate once unforced, inspect the resulting rule table for
+  collisions, only then force) rather than guessing spellings blind. `nucleus_frequency_multiplier` also
+  needed empirical tuning, not a guess: a multiplier of `2.0` only raised `/ɨ/`'s *word-level* occurrence
+  rate by ~1.6x (the per-nucleus sampling weight and the resulting word-level frequency aren't linearly
+  related, since most words have several nucleus slots and other phonotactic factors dilute the effect) --
+  `3.0` was needed to clear "at least twice as common" (measured ~2.6x the clean baseline, at matched
+  vocabulary size and with the same exclusions applied to both sides of the comparison).
+
+  **Verified**: new tests in `tests/test_phonology_realism.py` (`exclude_vowels` removing a symbol from
+  the inventory and overriding a seed word's own vowel; `nucleus_frequency_multiplier` overriding the
+  roll and leaving other symbols' multipliers untouched -- both mirroring the existing `exclude_consonants`/
+  `coda_frequency_multiplier` tests exactly), `tests/test_romanization_gen.py` (`force_spellings` winning
+  outright over a matched Korean profile's own curated ejective rule, and being a pure no-op when empty),
+  and `tests/test_tweak_from_cli.py` (all three new CLI flags, end to end through `conlang generate`).
+  Full suite run clean after the change.

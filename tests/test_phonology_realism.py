@@ -2241,6 +2241,50 @@ def test_forced_phonotactics_exclude_consonants_overrides_a_seed_words_own_sound
     assert "tʼ" not in inventory.consonant_symbols()
 
 
+def test_forced_phonotactics_exclude_vowels_removes_the_sound_from_the_inventory():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(source_languages=("Korean",)),
+        forced_phonotactics=PhonotacticsForce(exclude_vowels=("øː", "ø")),
+    )
+    inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    symbols = inventory.vowel_symbols()
+    assert "øː" not in symbols
+    assert "ø" not in symbols
+
+
+def test_forced_phonotactics_exclude_vowels_overrides_a_seed_words_own_sound():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        seed_examples=(SeedExample(gloss="x", form="foo", ipa="føːt", pos=PartOfSpeech.NOUN),),
+        forced_phonotactics=PhonotacticsForce(exclude_vowels=("øː",)),
+    )
+    inventory, _, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert "øː" not in inventory.vowel_symbols()
+
+
+def test_forced_phonotactics_nucleus_frequency_multiplier_overrides_the_normal_roll():
+    spec = GenerationSpec(prompt="p", seed=1, forced_phonotactics=PhonotacticsForce(nucleus_frequency_multiplier=(("i", 7.5),)))
+    _, structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    assert dict(structure.nucleus_symbol_multipliers)["i"] == 7.5
+
+
+def test_forced_phonotactics_nucleus_frequency_multiplier_leaves_other_symbols_multipliers_untouched():
+    spec = GenerationSpec(
+        prompt="p", seed=1,
+        traits=TraitProfile(source_languages=("Korean",), source_language_strictness=0.65),
+    )
+    _, plain_structure, _, _ = phonology_gen.generate_phonology(random.Random(1), spec)
+    forced_spec = spec.model_copy(
+        update={"forced_phonotactics": PhonotacticsForce(nucleus_frequency_multiplier=(("i", 7.5),))}
+    )
+    _, forced_structure, _, _ = phonology_gen.generate_phonology(random.Random(1), forced_spec)
+    plain_others = {s: m for s, m in plain_structure.nucleus_symbol_multipliers if s != "i"}
+    forced_others = {s: m for s, m in forced_structure.nucleus_symbol_multipliers if s != "i"}
+    assert plain_others == forced_others
+    assert dict(forced_structure.nucleus_symbol_multipliers)["i"] == 7.5
+
+
 def test_forced_phonotactics_defaults_to_a_complete_no_op():
     plain = _phonology(5)
     spec = GenerationSpec(prompt="p", seed=5, forced_phonotactics=PhonotacticsForce())

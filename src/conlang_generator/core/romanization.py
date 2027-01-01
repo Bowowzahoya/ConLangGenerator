@@ -1146,3 +1146,17 @@ class OrthographyForce(BaseModel, frozen=True):
     When every tier's own candidate for a symbol is excluded, the literal
     raw IPA glyph is kept as a last resort -- the same fallback an
     entirely unmapped symbol already gets."""
+    force_spellings: tuple[tuple[str, str], ...] = ()
+    """The inverse of ``exclude_spellings``: an exact ``(ipa, latin)``
+    mapping that wins outright, checked *before* every other priority
+    tier in ``generation.romanization_gen._rules_for_symbol`` -- not a
+    ban that falls through to the next tier, a direct answer with no
+    further lookup. For when a specific desired spelling isn't any
+    tier's own natural candidate at all (e.g. plain ``"h"`` for
+    aspiration, rather than a named scheme's own capital-``"H"`` digraph
+    or literal IPA ``"ʰ"`` modifier letter) -- picking a style axis
+    (``exotic_symbol_style``) can't reach it, only a direct override can.
+    A symbol listed here is completely unaffected by ``exclude_spellings``
+    (checked only by the tiers *this* field bypasses) and by the matched
+    source languages' own curated deviations -- it is the single source
+    of truth for that symbol's spelling, full stop."""
